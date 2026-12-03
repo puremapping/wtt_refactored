@@ -4,7 +4,7 @@
 **更新：** 2026-10-25
 
 > ⚠️ 本文档主体写于 v0.2，架构一节与现状有出入（现为 routers/ 拆分 + conversation 包，
-> 见 README「架构」一节与 REFACTOR_PLAN.md）。核心流程与设计决策一节仍然有效。
+> 见 README「架构」一节与 docs/archive/REFACTOR_PLAN.md）。核心流程与设计决策一节仍然有效。
 > v0.2「已知问题」表的处置结果见文末「十一、v0.8 重构处置记录」。
 
 ---
@@ -209,4 +209,4 @@ v0.2 第六节「已知问题（待修）」六项的处置结果：
 
 v0.8 重构共修复 12 个缺陷（BUG-1~12，含测试发现的 3 个计划外）、
 完成多城市数据彻底隔离、建立 117 项 pytest 安全网、结构分区收纳。
-详见 `REFACTOR_PLAN.md` 与 `sessions.md`。
+详见 `docs/archive/REFACTOR_PLAN.md` 与 `sessions.md`。

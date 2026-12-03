@@ -6,8 +6,8 @@
 注册 → 发帖（含行程灵感）→ 浏览/搜索 → 点赞（含并发）→ 评论 → 通知 → 热榜
 文旅局机器人走 /api/agents：创建 → 校验失败路径 → 补全 → 发布 → 路由可用性
 
-每个动作做自动检查；发现的问题写入 sim/issues.jsonl，最后汇总 sim/report.md。
-机器人身份一律 *@sim.local，sim/cleanup.py 可一键清除全部痕迹。
+每个动作做自动检查；发现的问题写入 tests/sim-output/issues.jsonl，最后汇总 tests/sim-output/report.md。
+机器人身份一律 *@sim.local，app/scripts/sim_cleanup.py 可一键清除全部痕迹。
 """
 import json
 import random
@@ -20,7 +20,7 @@ from pathlib import Path
 import httpx
 
 BASE = "http://127.0.0.1:8100"
-SIM_DIR = Path(__file__).resolve().parent.parent.parent / "sim"
+SIM_DIR = Path(__file__).resolve().parent.parent.parent / "tests" / "sim-output"
 ISSUES_FILE = SIM_DIR / "issues.jsonl"
 STATS = {"checks": 0, "actions": 0}
 

@@ -329,7 +329,7 @@ tests/                       # pytest 安全网（117 项）
 
 | 文档 | 内容 |
 |---|---|
-| `REFACTOR_PLAN.md` | v0.8 重构计划（12 个修复项、结构重组、验收单） |
+| `docs/archive/REFACTOR_PLAN.md` | v0.8 重构计划（12 个修复项、结构重组、验收单） |
 | `docs/DESIGN-three-pages.md` | 三页式 + 身份系统设计（v0.7） |
 | `docs/DESIGN-user-system.md` | 用户系统与行为分析设计（v0.4） |
 | `docs/DESIGN-conversation-itinerary-loop.md` | 对话-行程闭环设计（v0.3） |

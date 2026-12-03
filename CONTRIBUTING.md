@@ -107,7 +107,7 @@ re-export 的关键：父项目代码继续 `from app.services.profile import ..
 ### 推到远端
 
 - 代码：`app/` `wtt_core/` `tests/` 及两条线的代码
-- 对外文档：`PROJECT-OVERVIEW.md`（答辩向）、`DESIGN.md`、`README.md`、本文件、`REFACTOR_PLAN.md`
+- 对外文档：`PROJECT-OVERVIEW.md`（答辩向）、`DESIGN.md`、`README.md`、本文件、`docs/archive/REFACTOR_PLAN.md`
 - 调研：`docs/research/`、`docs/reference/`
 
 ### 不推（本地开发文件，在 `.git/info/exclude`）
