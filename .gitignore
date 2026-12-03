@@ -34,3 +34,6 @@ desktop.ini
 # ── 第三方参考代码（本地保留，不入库）─────────────
 # ITINERA: EMNLP 2024, GPL-3.0 — 仅作参考，不随仓库分发
 sandbox/ITINERA/
+
+# ── MVP 测试产物（e2e 生成的截图，不入库）─────────
+products/miniapp/mvp/tests/*.png
