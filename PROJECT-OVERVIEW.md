@@ -145,5 +145,5 @@
 - `DESIGN.md` —— 详细设计（架构、流程、关键决策、已知问题处置）
 - `PLAN.md` —— 分期计划与完成状态
 - `docs/` —— 竞品、数据源、学术方案等调研报告
-- `wtt_ux-refactor/`、`wtt_miniapp/` —— 两条并行推进的子项目线
+- `experiments/ux-refactor/`、`products/miniapp/` —— 两条并行推进的子项目线
 - 应用入口 `app/main.py`；业务路由 `app/routers/`；核心服务 `app/services/`

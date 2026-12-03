@@ -11,10 +11,10 @@
 子项目在直接 import 父项目的源码，甚至 import 私有符号：
 
 ```
-wtt_miniapp/mvp/platform/server.py
+products/miniapp/mvp/platform/server.py
     from app.services.conversation.profile import _PLACEHOLDER_VALUES   ← 私有
     from app.services.auth import hash_password, verify_password
-wtt_ux-refactor/jaccard_diag.py
+experiments/ux-refactor/jaccard_diag.py
     from app.services.recommend import recommend                        ← 重依赖
 ```
 
@@ -57,8 +57,8 @@ wtt_core/                          ← 新：无依赖共享包
 ```
 app/services/profile.py ─┐
 app/services/auth.py    ─┼──► wtt_core（re-export，父项目公开 API）
-wtt_miniapp/            ─┘    └── 直接 import wtt_core，不再 import app.*
-wtt_ux-refactor/              └── 诊断脚本仍 import app.services.recommend（合理，重依赖）
+products/miniapp/            ─┘    └── 直接 import wtt_core，不再 import app.*
+experiments/ux-refactor/              └── 诊断脚本仍 import app.services.recommend（合理，重依赖）
 ```
 
 **re-export 的关键**：父项目自己的代码继续 `from app.services.profile import ...`，

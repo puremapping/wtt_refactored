@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 """跨画像 Top-5 Jaccard 重合度诊断（可复现）
 
-结论与用法见 wtt_ux-refactor/PLAN.md §P2「诊断结论」。
+结论与用法见 experiments/ux-refactor/PLAN.md §P2「诊断结论」。
 
 ⚠️ 必须在项目根目录运行：
-    .venv/Scripts/python.exe wtt_ux-refactor/jaccard_diag.py
+    .venv/Scripts/python.exe experiments/ux-refactor/jaccard_diag.py
 不能在 D:/fs/tmp 下跑 —— 那里的 inspect.py 会遮蔽标准库。
 """
 import os
@@ -15,7 +15,7 @@ os.environ.setdefault("SECRET_KEY", "x")
 os.environ.setdefault("GLM_API_KEY", "x")
 os.environ.setdefault("ADMIN_TOKEN", "x")
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from app.services.recommend import recommend  # noqa: E402
 

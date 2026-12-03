@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wtt_miniapp MVP — 启动三个服务
+# miniapp MVP — 启动三个服务
 # 用法：在 Git Bash / MSYS 下  bash start.sh
 # 依赖：Node >= 18（wxa-runner）、主项目 .venv（Python 3.13 + fastapi）
 # ⚠️ 不需要微信开发者工具；wxa-runner 自带内置基础库 3.7.0

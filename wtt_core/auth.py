@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """密码哈希共享逻辑（纯 hashlib，无 DB / config 依赖）。
 
-父项目（app.services.auth）与子项目（wtt_miniapp）共用同一套密码算法，
+父项目（app.services.auth）与子项目（miniapp）共用同一套密码算法，
 避免两处各写一份导致迭代轮数/编码方式漂移。
 
 ⚠️ 只放纯哈希。token 签名依赖 SECRET_KEY、用户 CRUD 依赖 DB，仍在 app.services.auth。

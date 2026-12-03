@@ -1,4 +1,4 @@
-# wtt_miniapp MVP —「画像 → context → 讲解」端到端原型
+# miniapp MVP —「画像 → context → 讲解」端到端原型
 
 **状态：已跑通**（2026-11-13）。不依赖微信开发者工具、不上线、不需要备案。**AI 讲解已接入**（BUPT 校园网关，`deepseek-v4-flash`，真调）。
 
@@ -20,7 +20,7 @@
 ## 二、跑起来
 
 ```bash
-cd wtt_miniapp/mvp
+cd products/miniapp/mvp
 bash start.sh          # 起三个服务：MVP 平台 8101 / 景区代理 8200 / 模拟器 3401
 # 浏览器打开 http://127.0.0.1:3401/
 # ⚠️ 主项目演示网站占 8100（uvicorn app.main:app），MVP 平台用 8101 避开，互不干扰
@@ -225,7 +225,7 @@ BUPT 网关 → deepseek-v4-flash → 返回讲解正文
 
 | # | 缺口 | 说明 |
 |---|---|---|
-| 1 | **不是生产代码** | 全部在 `wtt_miniapp/mvp/`，**主项目代码零改动**。真实集成时端点应落进主项目 `app/routers/`，数据取自 `sessions.profile` JSON |
+| 1 | **不是生产代码** | 全部在 `products/miniapp/mvp/`，**主项目代码零改动**。真实集成时端点应落进主项目 `app/routers/`，数据取自 `sessions.profile` JSON |
 | 2 | **画像来自 fixtures** | 3 个演示账号是编的，不是真实用户。真实数据要走登录用户的会话 |
 | 3 | **token 内存实现** | 生产须持久化、可撤销、绑真实身份、HTTPS；当前重启即失效（小程序会静默退回账密） |
 | 4 | **R2/R3 未做** | 不接 `wx.login`、不建绑定表、不办微信开放平台资质。换设备仍要重输账密。见 DESIGN.md D2 |

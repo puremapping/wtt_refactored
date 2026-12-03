@@ -1,6 +1,6 @@
 const { chromium } = require('playwright');
 /**
- * wtt_miniapp MVP — 端到端验收（在真实浏览器里跑微信官方基础库 3.7.0）
+ * miniapp MVP — 端到端验收（在真实浏览器里跑微信官方基础库 3.7.0）
  *
  * 前置：两个服务已起（见 ../start.sh）
  *   node e2e.js

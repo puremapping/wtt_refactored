@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""wtt_miniapp MVP — 平台侧：画像 → 结构化 context
+"""miniapp MVP — 平台侧：画像 → 结构化 context
 
 ⚠️ 这是 MVP 版平台服务，**不是生产代码**（见 README「真集成时要补什么」）。
 它做三件事：
@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 # 复用共享纯逻辑（wtt_core，无 app.* 依赖）——不再 import 父项目私有符号
-_ROOT = Path(__file__).resolve().parents[3]
+_ROOT = Path(__file__).resolve().parents[4]   # platform→mvp→miniapp→products→root
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 from wtt_core.profile import (  # noqa: E402

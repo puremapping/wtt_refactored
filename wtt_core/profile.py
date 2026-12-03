@@ -3,7 +3,7 @@
 """画像共享定义：动机七类 / 字段说明 / 占位词清洗 / 对外投影。
 
 这些是纯常量与纯函数，父项目（app.services.conversation.profile）与
-子项目（wtt_miniapp）共用同一份定义，避免各自维护导致漂移。
+子项目（miniapp）共用同一份定义，避免各自维护导致漂移。
 
 ⚠️ 这里只放无依赖的共享部分。带 Conversation 类型的抽取逻辑、
 _merge_profile / _is_ready 等业务耦合函数仍在 app.services.conversation.profile。
