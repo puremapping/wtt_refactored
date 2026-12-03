@@ -1,0 +1,83 @@
+{
+  "schema": "wtt.genui.v0",
+  "note": "假数据。刻意展示：一条 assistant 消息可带多个 part，界面不是抽到右栏，而是长在气泡里；每轮各自留着自己的组件，历史回放时都还在。",
+  "messages": [
+    {
+      "id": "m1",
+      "role": "user",
+      "parts": [{"type": "text", "text": "最近工作太累了，想找个人少的地方待着"}]
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "parts": [
+        {"type": "text", "text": "听到「累」和「人少」了。想确认一下：是更想找个安静的地方走走，还是干脆哪儿都不去、就待着？"},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "MotiveCheck", "props": {
+            "heard": ["累", "人少"],
+            "options": ["安静走走", "哪儿都不去"],
+            "source": "第 1 轮对话"
+          }}
+        }}
+      ]
+    },
+    {
+      "id": "m3",
+      "role": "user",
+      "parts": [{"type": "text", "text": "安静走走吧，一天就够，别太赶"}]
+    },
+    {
+      "id": "m4",
+      "role": "assistant",
+      "parts": [
+        {"type": "text", "text": "按「恢复/逃离 · 一天 · 松散」给你排了一条。避开了室内场馆和人流饱和的站点。"},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "ItineraryCard", "props": {
+            "motivation": "恢复/逃离",
+            "hours": 6,
+            "stops": [
+              {"name": "北京丛海逸园景区", "arrive": "09:00", "crowd": 2.1},
+              {"name": "莲花池公园景区", "arrive": "10:30", "crowd": 5.4},
+              {"name": "丰台区万芳亭公园景区", "arrive": "12:00", "crowd": 3.8}
+            ],
+            "risks": ["全程约 18 公里（直线估算）", "各站点均无地铁直达"]
+          }}
+        }},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "AvoidNote", "props": {
+            "title": "这轮避开了什么",
+            "items": [
+              {"name": "故宫博物院", "reason": "名称含「馆」曾被判室内", "code": "avoid_indoor"},
+              {"name": "中国人民抗日战争纪念馆", "reason": "严肃场所与放松动机冲突", "code": "avoid_serious"}
+            ]
+          }}
+        }}
+      ]
+    },
+    {
+      "id": "m5",
+      "role": "user",
+      "parts": [{"type": "text", "text": "带爸妈的话呢，他们走不快"}]
+    },
+    {
+      "id": "m6",
+      "role": "assistant",
+      "parts": [
+        {"type": "text", "text": "换成「连接/关系 · 慢节奏」，加一条节奏条。上面那条行程还在，不覆盖。"},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "PaceBar", "props": {"level": "松散", "walk_min_per_stop": 25, "companions": "父母"}}
+        }},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "CrowdWarning", "props": {
+            "stop": "丰台区万芳亭公园景区",
+            "saturation": 62.0,
+            "action": {"label": "换掉这站", "endpoint": "/api/itinerary/modify", "body": {"action": "replace", "target": "丰台区万芳亭公园景区"}}
+          }}
+        }},
+        {"type": "generative-ui", "spec": {
+          "root": {"component": "DoesNotExist", "props": {"x": 1}}
+        }}
+      ]
+    }
+  ]
+}

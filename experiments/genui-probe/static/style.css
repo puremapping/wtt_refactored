@@ -1,0 +1,142 @@
+/* 探针专用，不复用主项目 style.css —— 完全隔离 */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #f5f6f8; color: #1c1f23;
+  font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+header {
+  display: flex; gap: 14px; align-items: baseline;
+  padding: 12px 20px; background: #fff; border-bottom: 1px solid #e3e6ea;
+}
+header strong { font-size: 16px; }
+header span { color: #6b7280; font-size: 13px; }
+header #meta { margin-left: auto; font-variant-numeric: tabular-nums; }
+.new-btn {
+  padding: 3px 10px; border: 1px solid #2f6fed; border-radius: 6px;
+  background: #fff; color: #2f6fed; cursor: pointer; font-size: 12px;
+}
+.new-btn:hover { background: #2f6fed; color: #fff; }
+
+/* 两栏布局：对话流 + 右侧进度栏（抄 Layla 的布局） */
+.layout {
+  display: flex; gap: 20px; align-items: flex-start;
+  max-width: 1100px; margin: 0 auto; padding: 0 16px;
+}
+main { flex: 1; min-width: 0; padding: 24px 0 100px; }
+
+#sidebar {
+  position: sticky; top: 16px; width: 260px; flex: none;
+  padding-bottom: 100px;
+}
+#profile {
+  padding: 14px 16px; border: 1px solid #e3e6ea; border-radius: 10px;
+  background: #fff;
+}
+.p-title { font-size: 13px; font-weight: 600; color: #4b5563; }
+.p-count { font-size: 22px; font-weight: 700; margin: 4px 0 6px; color: #1c1f23; }
+.p-list { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; }
+.p-list li { padding: 4px 0; color: #6b7280; display: flex; gap: 8px; }
+.p-list .p-done { color: #1a9c5b; }
+.p-mark { width: 14px; flex: none; text-align: center; }
+.p-foot { margin-top: 10px; font-size: 12px; color: #9aa2ae; }
+.p-empty { font-size: 12px; color: #9aa2ae; line-height: 1.6; }
+
+@media (max-width: 900px) {
+  .layout { flex-direction: column; }
+  #sidebar { position: static; width: auto; order: -1; }
+}
+
+/* 并列提问块（MotiveCheck 多问题） */
+.q-list { margin-top: 8px; }
+.q-block { padding: 8px 0; border-top: 1px dashed #e3e6ea; }
+.q-block:first-child { border-top: 0; padding-top: 0; }
+.q-title { font-size: 13px; font-weight: 600; color: #1c1f23; margin-bottom: 4px; }
+.q-hint { font-size: 12px; color: #6b7280; margin-top: 2px; }
+.q-foot {
+  margin-top: 8px; padding-top: 6px; border-top: 1px solid #edf0f4;
+  font-size: 11px; color: #9aa2ae;
+}
+
+.msg { display: flex; margin-bottom: 20px; }
+.msg.user { justify-content: flex-end; }
+.bubble {
+  max-width: 88%; padding: 10px 14px; border-radius: 12px;
+  background: #fff; border: 1px solid #e3e6ea;
+}
+.msg.user .bubble { background: #2f6fed; color: #fff; border-color: #2f6fed; }
+.part-text { white-space: pre-wrap; }
+.part-text + .part-text { margin-top: 8px; }
+
+/* 内嵌组件卡：长在气泡里，不是右侧栏 */
+.gui {
+  margin-top: 10px; padding: 12px 14px;
+  border: 1px solid #d9dee6; border-left: 3px solid #2f6fed;
+  border-radius: 8px; background: #fafbfd;
+}
+.msg.user .gui { background: #f0f5ff; }
+.gui + .gui { margin-top: 8px; }
+.gui h4 { margin: 0 0 8px; font-size: 13px; color: #4b5563; font-weight: 600; }
+.gui-type { float: right; font: 11px/1.4 ui-monospace, monospace; color: #9aa2ae; }
+
+.chips span {
+  display: inline-block; padding: 2px 9px; margin: 0 5px 0 0;
+  border-radius: 12px; background: #e8eefb; color: #2f6fed; font-size: 12px;
+}
+.opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+button.opt {
+  padding: 5px 12px; border: 1px solid #2f6fed; border-radius: 14px;
+  background: #fff; color: #2f6fed; font-size: 12px; cursor: pointer;
+}
+button.opt:hover { background: #2f6fed; color: #fff; }
+button.opt.with-img {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  width: 132px; padding: 5px; border-radius: 8px; text-align: center;
+  color: #1c1f23; background: #fff;
+}
+button.opt.with-img .opt-img {
+  width: 120px; height: 80px; object-fit: cover; border-radius: 5px; background: #eef1f5;
+}
+button.opt.with-img .opt-label { font-size: 12px; line-height: 1.35; }
+button.opt.with-img .credit { font-size: 9px; color: #9aa2ae; line-height: 1.3; }
+button.opt.with-img:hover { border-color: #2f6fed; background: #f5f8ff; color: #1c1f23; }
+.stop-img {
+  width: 34px; height: 34px; object-fit: cover; border-radius: 4px;
+  vertical-align: middle; margin-right: 6px; background: #eef1f5;
+}
+.gui td .credit { display: block; font-size: 9px; color: #9aa2ae; }
+.cand { display: flex; gap: 10px; align-items: flex-start; }
+.cand-img {
+  width: 96px; height: 72px; object-fit: cover; border-radius: 6px;
+  background: #eef1f5; flex: none;
+}
+.cand-body { flex: 1; min-width: 0; }
+.cand-body .credit { display: block; font-size: 9px; color: #9aa2ae; margin-top: 3px; }
+button.act-accept { border-color: #1a9c5b; color: #1a9c5b; }
+button.act-accept:hover { background: #1a9c5b; color: #fff; }
+button.act-reject { border-color: #9aa2ae; color: #6b7280; }
+button.act-reject:hover { background: #6b7280; color: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td { padding: 5px 4px; border-bottom: 1px solid #edf0f4; }
+td:first-child { color: #4b5563; }
+.bar { height: 7px; border-radius: 4px; background: #e5e9f0; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: #2f6fed; }
+.warn { border-left-color: #e0922f; background: #fffbf4; }
+.warn h4 { color: #a4671a; }
+button.act {
+  margin-top: 8px; padding: 5px 12px; border: 1px solid #d9dee6;
+  border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px;
+}
+button.act:hover { border-color: #2f6fed; color: #2f6fed; }
+.fallback {
+  margin-top: 10px; padding: 10px 12px; font-size: 12px; color: #8a6d3b;
+  border: 1px dashed #d8c08a; border-radius: 8px; background: #fffcf3;
+}
+.composer {
+  position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 8px;
+  max-width: 1100px; margin: 0 auto; padding: 12px 16px;
+  background: rgba(245,246,248,.96); border-top: 1px solid #e3e6ea;
+}
+.composer input { flex: 1; padding: 9px 12px; border: 1px solid #d9dee6; border-radius: 8px; }
+.composer button { padding: 9px 18px; border-radius: 8px; border: 0; background: #c9ced7; color: #fff; }
+.composer button.primary { background: #2f6fed; cursor: pointer; }
+.composer button.primary:hover { background: #2459c9; }
