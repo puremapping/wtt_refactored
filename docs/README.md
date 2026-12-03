@@ -1,0 +1,53 @@
+# docs/ — 文档索引
+
+> 这个目录放什么、哪份该先读、哪份已归档。
+
+## 该先读的
+
+| 文件 | 讲什么 | 谁看 |
+|---|---|---|
+| `decisions.md` | **决策记录**：为什么这么设计，哪些方案被否了 | 改核心逻辑前必读 |
+| `DESIGN-*.md` | 分模块设计（见下） | 改对应模块时 |
+| `research/` | 调研报告（竞品、数据源、技术方案） | 做相关决策前 |
+| `reference/` | PRD 与竞品分析 | 了解产品意图 |
+
+## 设计文档
+
+| 文件 | 内容 |
+|---|---|
+| `design/DESIGN-conversation-itinerary-loop.md` | 对话-行程闭环（v0.3）：AI 主动生成行程、修改需确认 |
+| `design/DESIGN-three-pages.md` | 三页式产品 + 身份系统（v0.7）：浏览/对话/个人、person\|agency |
+| `design/DESIGN-user-system.md` | 用户系统与行为分析（v0.4）：登录、匿名政策、事件留痕 |
+| `design/INFORMATION-ARCHITECTURE.md` | 信息组织与标签体系 |
+| `design/NAVIGATION-AND-TAGS.md` | 导航与标签设计 |
+| `design/sse-streaming-design.md` | SSE 流式方案（6 步重构、契约变更） |
+
+## research/ — 调研
+
+**产品与竞品**：`ai-travel-competitive-landscape.md`（赛道盘点）、`competitor-interaction-review.md`（逐产品交互拆解）、`layla-judgments-by-zephyr.md`（阿哲亲测判断）、`conversational-motivation-research.md`、`conversational-guidance-patterns.md`、`engagement-and-progression.md`
+
+**技术方案**：`generative-ui-landscape.md`（生成式 UI 12 产品）、`interactive-video-concept-and-feasibility.md`（交互式视频四方向）、`waiting-and-process-visibility.md`、`lowcode-agent-platform-survey.md`、`coze-studio-hands-on.md`、`reusable-assets.md`、`arxiv-findings.md`、`itinera-verification.md`
+
+**数据与评估**：`data-sources-report.md`、`eval-methods.md`、`quality-and-feasibility-evaluation.md`、`analysis-verification.md`、`eval_metrics_probe.py`（可跑脚本）
+
+## reference/ — 需求与背景
+
+| 文件 | 内容 |
+|---|---|
+| `PRD.md` | 产品需求文档 V1.2 |
+| `analysis.md` | 竞品与学术支撑 |
+| `sentences/sentences.txt` | 语料 |
+
+## archive/ — 归档（不再维护）
+
+| 路径 | 是什么 | 状态 |
+|---|---|---|
+| `REFACTOR_PLAN.md` | v0.8 重构计划（12 个修复项、验收单） | 已完成，留作历史 |
+| `HANDOVER_20261026.md` | 上一轮交接文档 | 历史 |
+| `storyboard/`、`physical-prototype/` | 课程作业素材（分镜、实体原型、演示视频） | 本地文件，不进远端 |
+
+## 写作约定
+
+- 新建文档放进对应子目录，不放 `docs/` 根
+- 调研类只追加不改写；设计类改动要同步 `decisions.md`（若是「选了 A 否了 B」型的决策）
+- 归档目录的东西不再更新，新内容写回上面四个活目录

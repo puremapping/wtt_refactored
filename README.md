@@ -150,7 +150,7 @@ curl -H "X-Admin-Token: <ADMIN_TOKEN>" "http://127.0.0.1:8100/api/analytics/repo
 ## 8. 测试
 
 ```bash
-# 全量测试（117 项，秒级，0 次 LLM 真调用，不碰真实数据库）
+# 全量测试（308 项，秒级，0 次 LLM 真调用，不碰真实数据库）
 .venv/Scripts/python.exe -m pytest
 
 # 端到端（需服务已启动；会真实调用 LLM，消耗费用）
@@ -233,7 +233,7 @@ app/
 │   └── llm.py / tools.py / auth.py / analytics.py / posts.py / agents.py
 ├── templates/  static/      # Jinja2 + 原生 JS + Leaflet（无构建链）
 └── scripts/                 # 数据导入 / 地理编码 / e2e 脚本
-tests/                       # pytest 安全网（117 项）
+tests/                       # pytest 安全网（308 项）
 ```
 
 **技术栈：** FastAPI · SQLite · Jinja2 · Leaflet · GLM-4 Flash
@@ -329,16 +329,17 @@ tests/                       # pytest 安全网（117 项）
 
 | 文档 | 内容 |
 |---|---|
-| `docs/archive/REFACTOR_PLAN.md` | v0.8 重构计划（12 个修复项、结构重组、验收单） |
-| `docs/DESIGN-three-pages.md` | 三页式 + 身份系统设计（v0.7） |
-| `docs/DESIGN-user-system.md` | 用户系统与行为分析设计（v0.4） |
-| `docs/DESIGN-conversation-itinerary-loop.md` | 对话-行程闭环设计（v0.3） |
-| `DESIGN.md` | 总体设计 |
+| `docs/README.md` | **文档总索引**（先看这里） |
+| `docs/decisions.md` | **决策记录**：为什么这么设计、哪些方案被否 |
+| `DESIGN.md` | 总体设计（架构、流程、关键决策摘要） |
+| `docs/design/DESIGN-three-pages.md` | 三页式 + 身份系统设计（v0.7） |
+| `docs/design/DESIGN-user-system.md` | 用户系统与行为分析设计（v0.4） |
+| `docs/design/DESIGN-conversation-itinerary-loop.md` | 对话-行程闭环设计（v0.3） |
+| `docs/design/sse-streaming-design.md` | SSE 流式方案 |
 | `docs/reference/PRD.md` | 产品需求文档 V1.2 |
 | `docs/reference/analysis.md` | 竞品分析与学术支撑 |
 | `docs/research/` | 调研报告（数据源/竞品/Coze Studio/arXiv/ITINERA） |
-| `timeline.md` | 项目事件时间线 |
-| `sessions.md` | 经手 session 台账 |
+| `docs/archive/REFACTOR_PLAN.md` | v0.8 重构计划（已完成，留作历史） |
 
 ---
 
