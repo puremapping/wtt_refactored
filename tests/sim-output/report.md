@@ -3,7 +3,7 @@
 > **时间**：2026-10-25 20:26　**执行**：`app/scripts/sim_community.py`（可重复运行）
 > **队伍**：10 个个人机器人 + 3 个文旅局机器人（含 1 个由个人身份升级而来），身份一律 `*@sim.local`
 > **动作**：77 次 API 调用　**自动检查**：69 项　**产出帖子**：8 篇（社区现存 16 篇）
-> **原始记录**：`sim/issues.jsonl`　**统计**：`sim/summary.json`
+> **原始记录**：`tests/sim-output/issues.jsonl`　**统计**：`tests/sim-output/summary.json`
 
 ---
 
