@@ -72,10 +72,10 @@ _MOTIVE_FIELDS = {"primary", "secondary"}
 def _useful(profile: dict) -> dict:
     """剔除占位词与内部字段。
 
-    ⚠️ 复用主项目 profile.py 的教训：模型会把「未知」当字面值填进字段。
+    ⚠️ 复用 wtt_core.profile 的教训：模型会把「未知」当字面值填进字段。
     这里再拦一次，因为 fixtures 里故意留了一个「未知」用于验证。
     """
-    from app.services.conversation.profile import _PLACEHOLDER_VALUES
+    from wtt_core.profile import is_placeholder
     # 去掉「讲解侧不使用」的字段，以及 D1 已定绝不外发的用户原话
     p = {k: v for k, v in (profile or {}).items()
          if k not in ("origin", "destination", "summary")}
@@ -85,8 +85,7 @@ def _useful(profile: dict) -> dict:
             continue
         if v in (None, "", []):
             continue
-        if isinstance(v, str) and (v.strip() in _PLACEHOLDER_VALUES
-                                   or v.strip().lower() in _PLACEHOLDER_VALUES):
+        if isinstance(v, str) and is_placeholder(v):
             continue
         out[k] = v
     return out

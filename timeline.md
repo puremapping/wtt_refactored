@@ -50,3 +50,5 @@
 - 2026-10-29: 双线并行启动（阿哲定）—— 拆出 wtt_ux-refactor/（交互设计重构）与 wtt_miniapp/（平台接入小程序）两个子项目，共用父仓库
 - 2026-11-12: 定 git 协作规矩（不拆 repo、不开分支）—— 提交前看 status / 只 add 明确路径 / message 标 [ux][miniapp][parent]。起因：一次 git add -A 把另一条线整批提交
 - 2026-11-12: 父项目 PLAN.md 补「双线视图」+「协作规矩」两节
+- 2026-11-12: 协作结构改造 —— 建 wtt_core 共享包（profile/auth 纯逻辑），父项目 re-export 保持零改动，子项目改 import wtt_core 不再碰 app.* 私有符号
+- 2026-11-12: COLLAB-DESIGN.md 定包边界（只抽无依赖纯逻辑）；pyproject 纳入 wtt_core；uv.lock 生成入库统一依赖

@@ -10,7 +10,6 @@
 """
 import hashlib
 import hmac
-import os
 import re
 import time
 import uuid
@@ -19,30 +18,18 @@ from typing import Optional
 
 from app.core.config import SECRET_KEY
 from app.core.db import connect
+from wtt_core.auth import (
+    PBKDF2_ROUNDS,
+    hash_password,
+    verify_password,
+)
 
+# 密码哈希已抽到 wtt_core.auth（纯 hashlib），这里 re-export 保持 import 路径不变。
+# token 签名依赖 SECRET_KEY、用户 CRUD 依赖 DB，仍在本模块。
 COOKIE_NAME = "wtt_auth"
 COOKIE_MAX_AGE = 30 * 24 * 3600        # 30 天
-PBKDF2_ROUNDS = 200_000
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-# ── 密码 ──
-
-def hash_password(password: str, salt: bytes = None) -> str:
-    salt = salt or os.urandom(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ROUNDS)
-    return f"{salt.hex()}:{dk.hex()}"
-
-
-def verify_password(password: str, stored: str) -> bool:
-    try:
-        salt_hex, dk_hex = stored.split(":")
-        salt = bytes.fromhex(salt_hex)
-    except (ValueError, AttributeError):
-        return False
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ROUNDS)
-    return hmac.compare_digest(dk.hex(), dk_hex)
 
 
 # ── Cookie 签名 ──

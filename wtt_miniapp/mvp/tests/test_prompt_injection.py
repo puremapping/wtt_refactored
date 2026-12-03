@@ -103,7 +103,7 @@ def test_unknown_motive_does_not_invent_focus():
 
 
 def test_mapping_table_covers_all_profile_fields():
-    from app.services.conversation.profile import PROFILE_FIELDS
+    from wtt_core.profile import PROFILE_FIELDS
     mapped = {r["field"] for r in mapping_table()}
     assert set(PROFILE_FIELDS) == mapped, (
         f"映射表与画像字段不一致：缺 {set(PROFILE_FIELDS)-mapped}，"

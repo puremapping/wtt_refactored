@@ -23,14 +23,14 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-# 复用主项目真实的画像模块与密码校验（零改动主项目代码）
+# 复用共享纯逻辑（wtt_core，无 app.* 依赖）——不再 import 父项目私有符号
 _ROOT = Path(__file__).resolve().parents[3]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-from app.services.conversation.profile import (  # noqa: E402
+from wtt_core.profile import (  # noqa: E402
     PROFILE_FIELDS, public_profile, profile_summary,
 )
-from app.services.auth import hash_password, verify_password  # noqa: E402
+from wtt_core.auth import hash_password, verify_password  # noqa: E402
 
 from fixtures import DEMO_USERS, DEMO_PASSWORD  # noqa: E402
 from prompt_injection import build_system_prompt, select_guide_version  # noqa: E402
