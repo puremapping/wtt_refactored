@@ -12,11 +12,23 @@
 
 ```
 wtt_refactored/                      ← 单仓库、单 git 根
-├── app/  wtt_core/  tests/          ← 核心平台（main 的交付物）
+├── app/  wtt_core/  tests/          ← 后端：核心平台（main 的交付物）
+├── web/                             ← 前端：Vite 多页应用，产物由后端托管
 ├── experiments/ux-refactor/         ← 回流 app 的试验田（短期）
 ├── products/miniapp/                ← 消费 app API 的独立产品（长期）
 └── docs/                            ← 设计、调研、素材归档
 ```
+
+前后端已拆成两个工作区，**可以并行开发**：
+
+| 区域 | 谁改 | 怎么跑 |
+|---|---|---|
+| `app/` `wtt_core/` `tests/` | 后端线 | `uvicorn app.main:app --port 8100` |
+| `web/` | 前端线 | `cd web && pnpm dev`（5173，`/api` 自动代理到 8100） |
+
+**接口是两边唯一的耦合点**，由 `tests/test_openapi_contract.py` + `tests/baseline/openapi-baseline.json` 钉住。改接口必须同步更新 baseline，否则测试红——这是保护前端线的机制，不要绕过。
+
+生产仍是**单进程同源**：`cd web && pnpm build` 生成 `web/dist`，后端启动时自动托管它（cookie、CORS 都不用改）。
 
 三类的区别，动手前先看懂：
 
@@ -164,16 +176,23 @@ re-export 的关键：父项目代码继续 `from app.services.profile import ..
 ## 五、开发前必跑
 
 ```bash
-# 环境
+# 环境（后端）
 uv sync                                    # 按 uv.lock 装依赖
+
+# 环境（前端，首次或依赖变更）
+cd web && pnpm install
 
 # 测试基线（改任何代码前后都跑）
 .venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -q
-                                           # → 308 passed
 
-# 起服务（注意清代理，否则 dial tcp 127.0.0.1:7897 refused）
+# 起后端（注意清代理，否则 dial tcp 127.0.0.1:7897 refused）
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
 .venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8100
+
+# 起前端开发服务器（另开一个终端；/api 自动代理到 8100）
+cd web && pnpm dev                         # → http://127.0.0.1:5173
 ```
 
 改过代码后必须杀旧进程再起，否则看到的是旧代码在答。
+
+**前端线的日常**：只跑 `pnpm dev`，改 `web/src/**` 即时热更新；要验证生产形态时 `pnpm build` 后重启后端，页面就由 `web/dist` 提供。

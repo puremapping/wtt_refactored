@@ -37,3 +37,10 @@ sandbox/ITINERA/
 
 # ── MVP 测试产物（e2e 生成的截图，不入库）─────────
 products/miniapp/mvp/tests/*.png
+
+# ── 前端（web/）──────────────────────────────────
+# node_modules 是派生目录；dist 由 `pnpm build` 重新生成
+web/node_modules/
+web/dist/
+web/.vite/
+

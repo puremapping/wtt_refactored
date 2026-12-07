@@ -6,6 +6,10 @@
 > **原项目**：`D:\fs\workspace\projects\where_to_travel` 保持不动，作为回退基准
 > **基线版本**：原项目 v0.7（commit `b2f2667`，三页式 + 身份系统）
 
+> **说明**：本文是 2026-10 的归档快照，正文保留当时原貌。
+> 文中提到的 `sessions.md` / `timeline.md` / `.pms.yml` 等进度记录文件，
+> 现属维护者本地文件，不在本仓库分发；相关约定已并入 `CONTRIBUTING.md`。
+
 ---
 
 ## 一、目标与原则

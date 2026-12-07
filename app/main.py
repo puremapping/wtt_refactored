@@ -54,6 +54,11 @@ app = FastAPI(title="Where to Travel", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")),
           name="static")
 
+# 前端构建产物（web/ 下 pnpm build 生成）。存在时页面路由优先返回 dist 里的 HTML。
+_DIST = BASE_DIR / "web" / "dist"
+if (_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_DIST / "assets")), name="assets")
+
 for r in (pages.router, auth.router, chat.router, itinerary.router,
           history.router, analytics.router, posts.router, me.router,
           agents.router):
