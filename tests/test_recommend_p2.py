@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""P2 推荐三项修复 + 数据契约的行为锁（experiments/ux-refactor/PLAN.md 验收判据）
+"""P2 推荐三项修复 + 数据契约的行为锁
 
-三项修复的验收（HANDOVER §七 / 诊断报告 §5.2 闸门）：
+三项修复的验收判据：
   1. 故宫在「恢复/逃离」下不再 0.099、reasons 不再被清空（不靠 hardcode，
      修的是 _kind() 的室内误判）
   2. 「美食/感官」与「文化/沉浸」top5 Jaccard < 1.0
