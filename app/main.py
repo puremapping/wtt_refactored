@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import BASE_DIR
+from app.core.config import BASE_DIR, FRONTEND_DIST
 from app.core.db import init_db
 from app.routers import (
     agents,
@@ -54,10 +54,10 @@ app = FastAPI(title="Where to Travel", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")),
           name="static")
 
-# 前端构建产物（web/ 下 pnpm build 生成）。存在时页面路由优先返回 dist 里的 HTML。
-_DIST = BASE_DIR / "web" / "dist"
-if (_DIST / "assets").is_dir():
-    app.mount("/assets", StaticFiles(directory=str(_DIST / "assets")), name="assets")
+# 前端构建产物：目录由 WTT_FRONTEND_DIST 指定（默认 web/dist）
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")),
+              name="assets")
 
 for r in (pages.router, auth.router, chat.router, itinerary.router,
           history.router, analytics.router, posts.router, me.router,

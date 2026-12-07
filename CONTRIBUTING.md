@@ -30,6 +30,14 @@ wtt_refactored/                      ← 单仓库、单 git 根
 
 生产仍是**单进程同源**：`cd web && pnpm build` 生成 `web/dist`，后端启动时自动托管它（cookie、CORS 都不用改）。
 
+**换前端（可插拔）**：后端读构建产物的目录由 `WTT_FRONTEND_DIST` 决定，默认 `web/dist`。新前端只要产出这 7 个文件——`index.html` `chat.html` `me.html` `login.html` `console.html` `console-denied.html` `admin.html` 加 `assets/`——把环境变量指向它即可，后端代码零改动。相对路径按项目根解析，绝对路径原样使用。
+
+```bash
+WTT_FRONTEND_DIST=products/my-frontend/out .venv/Scripts/python.exe -m uvicorn app.main:app --port 8100
+```
+
+⚠️ 文件名叫 `console-denied.html`（连字符），但回落模板叫 `console_denied.html`（下划线）——契约以连字符为准。缺任何一页，`tests/test_frontend_contract.py` 会失败，不会静默混用两套前端。
+
 三类的区别，动手前先看懂：
 
 | 目录 | 本质 | 依赖方向 | 生命周期 |

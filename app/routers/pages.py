@@ -12,18 +12,16 @@
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from app.core.config import BASE_DIR
+from app.core.config import FRONTEND_DIST
 from app.routers.deps import current_user_optional, templates
 
 router = APIRouter(tags=["pages"])
-
-DIST = BASE_DIR / "web" / "dist"
 
 
 def _serve(request: Request, name: str, ctx: dict | None = None,
            status_code: int = 200):
     """优先返回构建产物；没有构建过就渲染模板。"""
-    dist_file = DIST / name
+    dist_file = FRONTEND_DIST / name
     if dist_file.is_file():
         return FileResponse(str(dist_file), status_code=status_code)
     return templates.TemplateResponse(request, name, ctx or {}, status_code=status_code)
@@ -72,7 +70,7 @@ def console_page(request: Request, user=Depends(current_user_optional)):
     身份判定留在服务端 —— 前端判断只是体验，不是安全边界。
     """
     if not user:
-        if DIST.is_dir():
+        if FRONTEND_DIST.is_dir():
             return RedirectResponse("/login?role=agency&next=%2Fconsole",
                                     status_code=302)
         return _serve(request, "login.html",

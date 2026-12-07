@@ -24,6 +24,28 @@ _load_env()
 # ---- 数据库 ----
 DB_PATH = BASE_DIR / "data" / "wtt.db"
 
+# ---- 前端构建产物（可插拔）----
+# 默认 web/dist。换前端只需把构建产物放到任意目录，然后设 WTT_FRONTEND_DIST。
+# 相对路径按 BASE_DIR 解析，绝对路径原样使用。
+_frontend_dist_raw = os.environ.get("WTT_FRONTEND_DIST", "web/dist")
+FRONTEND_DIST = (
+    Path(_frontend_dist_raw)
+    if Path(_frontend_dist_raw).is_absolute()
+    else BASE_DIR / _frontend_dist_raw
+)
+
+# 页面文件名契约：后端按这些名字返回页面。换前端必须提供全部，否则会静默回落到
+# Jinja2 模板，造成新旧两套前端混用。tests/test_frontend_contract.py 守着它。
+FRONTEND_PAGES = (
+    "index.html",
+    "chat.html",
+    "me.html",
+    "login.html",
+    "console.html",
+    "console-denied.html",
+    "admin.html",
+)
+
 # ---- 数据源 ----
 RESEARCH_DIR = BASE_DIR / ".research"
 
