@@ -19,7 +19,7 @@
 | Q5 生成式 UI 怎么进 pytest；无构建链下 275 个测试怎么覆盖新界面 | 委托任务 §5 |
 | Q6 明确的红线 | 委托任务 §6 |
 | 硬约束：不引构建链、不加算力、不换模型 | 委托任务 CONTEXT |
-| 冲突时优先保证「有效推荐」 | `experiments/ux-refactor/PLAN.md:30`（阿哲 2026-10-29 定的裁决规则） |
+| 冲突时优先保证「有效推荐」 | 阿哲 2026-10-29 定的裁决规则：有效推荐与使用体验**两条线并行推进**，「优先」只表示两者冲突时以有效推荐裁决——不是串行顺序 |
 
 **证据分级**（下文每条结论都带标记，转述不当事实用）：
 
@@ -39,7 +39,7 @@ recommend(): 故宫博物院「恢复/逃离」score=0.0993 reasons=[]
              （故宫/天坛/大运河/圆明园/明十三陵）
 ```
 
-> 说明：[实跑] 复现了 `experiments/ux-refactor/PLAN.md:44-46` 记载的两个具体症状（故宫 0.099、美食≡文化）；
+> 说明：[实跑] 复现了此前 ux 线诊断记录的两个具体症状（故宫 0.099、美食≡文化）；
 > 该文档里的 **7 动机 Top-5 Jaccard 全表矩阵本诊断未重跑**，属 [文档转述]。
 
 ---
@@ -58,8 +58,8 @@ recommend(): 故宫博物院「恢复/逃离」score=0.0993 reasons=[]
 | 限流按 `/api/chat` 次数计 | [实读] `app/routers/chat.py:19-23, 34` 匿名 20/min、登录 60/min，注释「每次对话真实消耗 GLM 费用」 | 多一次 LLM = 多一倍成本与限流压力 |
 | SSE 原型已验证 | [实读] `docs/sse-streaming-design.md`；`spike_sse_stream/`（15/15 断言） | 关键限制：**工具轮 `content` 为空**（:22-31），而行程恰是工具轮产出；同步生成器不能在 LLM 调用内部 yield，正文只能「整段到达 + 前端打字机」（:480-493） |
 | 测试底盘 | [实读] `tests/conftest.py:13-39`（`GLM_API_KEY=test-key-not-real`、`tmp_db` 重定向 `DB_PATH`）；`pyproject.toml:28-31`（`testpaths=["tests"]`、dev 依赖仅 pytest、「0 次 LLM 真调用」） | 275 个测试零真 LLM、零真实库；**不能把 node/浏览器变成默认门禁**，那等于变相引构建链 |
-| 素材为零 | [实读] `app/core/db.py:14-30`（`attractions` 无 `photo_url`/`media`/`type`/`tags` 列）；`PLAN.md:135-137`（帖子卡片仍是渐变占位图，图片上传未做） | 「视频」没有素材基础，这是硬缺口，不是选型问题 |
-| 数据边界 | [实跑] 315 景区、坐标全有；`PLAN.md:128-133` 成都缺 transport/crowd_index | 成都行程退化为「只按等级和距离排」，UI 不能把这种缺数据状态画得跟北京一样确定 |
+| 素材为零 | [实读] `app/core/db.py:14-30`（`attractions` 无 `photo_url`/`media`/`type`/`tags` 列）；此前计划记录：帖子卡片仍是渐变占位图，图片上传未做 | 「视频」没有素材基础，这是硬缺口，不是选型问题 |
+| 数据边界 | [实跑] 315 景区、坐标全有；此前计划记录：成都缺 transport/crowd_index | 成都行程退化为「只按等级和距离排」，UI 不能把这种缺数据状态画得跟北京一样确定 |
 
 ---
 
@@ -143,18 +143,18 @@ recommend(): 故宫博物院「恢复/逃离」score=0.0993 reasons=[]
 | 缺的字段 | 类型 | 界面为什么需要 | 现有数据能否给 | 落点 |
 |---|---|---|---|---|
 | `score_breakdown` | `dict[str,float]`（`s_level/s_profile/s_pref/penalty`） | 组件要显示「为什么是它」而非一个被 round 过的 0.34；也是修复 0.005 压缩的前提 | ✅ **立刻**：`score_one()` `:179-231` 每笔都在算，只是没留 | `recommend.py` `Scored` + `to_dict()` |
-| `score` 精度 | 不 round，或 round 4~6 | `:118` 的 `round(...,3)` 把 0.489x / 0.485x 压成同值，是 `experiments/ux-refactor/PLAN.md:44` 诊断在 API 层的二次伤害 | ✅ 立刻 | `recommend.py:118` |
+| `score` 精度 | 不 round，或 round 4~6 | `:118` 的 `round(...,3)` 把 0.489x / 0.485x 压成同值，是 ux 线 Jaccard 诊断在 API 层的二次伤害 | ✅ 立刻 | `recommend.py:118` |
 | `match_reasons` 结构化 | `list[{code,label,evidence,weight}]` | 组件要按**理由码**分派（`crowd_high` → 拥挤预警）；现在 `reasons` 是自由文本 `list[str]`（`:187/194/198/203/207/211/215/221`），机器判不了 | ✅ 立刻：`reasons.append` 改带 code，旧 `reasons` 字段保留兼容 | `recommend.py` |
 | `penalties` / `exclusion_reason` | `list[{code,label}]` | 故宫被扣到 0.0993 且 reasons 被清空（[实跑]；`:224` 主动撤掉含「历史」的理由、`:225-226` 扣分不打标）。界面必须能显示「因名称含『馆』被判室内」，而非静默消失 | ✅ 立刻 | `recommend.py:222-226` |
 | `poi_type` / `tags` | `list[str]` | 组件库按自然/文化/美食/室内选型；现在 `_kind()`（`:80-89`）靠名称猜，且前端若重跑一遍必然与后端分叉 | ⚠️ `attractions` 无此列（`db.py:14-30`），需新增列 + 数据补齐；**不该由 LLM 现场生成** | 新列或独立标注表 |
 | `data_confidence` / `evidence` | `enum{verified,inferred,missing}` + 来源 | 界面要区分「库里真有的」和「名称猜的」。生成式 UI 最危险的就是把猜的画得像真的 | ✅ 立刻（保守）：`_kind()` 结果标 `inferred`；`crowd`/`metro` 缺失标 `missing` | `recommend.py` |
-| `identity_tier` / `value_score` | `enum` / `float` | 有效推荐优先（`experiments/ux-refactor/PLAN.md:33`）要求换主分；「为什么值得去」组件需要它 | ⚠️ 未实现；构造法见 `docs/research/quality-and-feasibility-evaluation.md:72-91` [文档转述]（世界遗产/国家级风景名胜区，Wikidata CC0 可入库） | 新列 |
+| `identity_tier` / `value_score` | `enum` / `float` | 「有效推荐优先」原则要求换主分；「为什么值得去」组件需要它 | ⚠️ 未实现；构造法见 `docs/research/quality-and-feasibility-evaluation.md:72-91` [文档转述]（世界遗产/国家级风景名胜区，Wikidata CC0 可入库） | 新列 |
 | `opening_hours` / `visit_minutes` / `bookable_from` | `str/int/str` | 「可行性预警」组件必需；调研 `:147-151` 明确是硬校验 | ❌ 库里没有，且高德协议 3.5 禁落库（`:19-30`），只能在线读 + 进程内短 TTL | 运行时，不入库 |
 | `distance_km` / `travel_min`（逐段） | `float/int` | 预演进度条要按段；现在只有全程 `total_distance_km` + 固定 `STAY_MINUTES=75`（`itinerary.py:38-41`） | ⚠️ 直线估算已有，真实路网需在线 API | `itinerary.py` |
-| `photo_url` / `media` | `str` | 卡片流/视频组件的素材前提 | ❌ 完全没有，`PLAN.md:135-137` 连图片上传都未做 | 需先补资产，**本次范围外** |
+| `photo_url` / `media` | `str` | 卡片流/视频组件的素材前提 | ❌ 完全没有：街区/帖子卡片仍是渐变占位图，图片上传功能尚未做 | 需先补资产，**本次范围外** |
 | 查询上下文回显（motivation/intensity/city） | `str/int/str` | UI 要能声明「布局因动机而变」；`flow.generate_itinerary()` `:108-115` 有这些值但没写进 `d` | ✅ 立刻 | `itinerary_flow.py` → `d["ui"]["context"]` |
 
-**关键取舍**：上表前 6 项都是「把已经在算、但没留下来的东西留下来」，零数据补齐、零 LLM、零外部依赖，**这是唯一值得先做的契约改造**。后 5 项涉及补数据/补资产，属于 `experiments/ux-refactor/PLAN.md:33-35` 的有效推荐工作，不该由 UI 需求倒逼着半途上线。
+**关键取舍**：上表前 6 项都是「把已经在算、但没留下来的东西留下来」，零数据补齐、零 LLM、零外部依赖，**这是唯一值得先做的契约改造**。后 5 项涉及补数据/补资产，属于有效推荐的剩余三项工作——身份稀缺性补主分、高德评分阈值否决、TOPTW 时间窗改造——不该由 UI 需求倒逼着半途上线。
 
 ---
 
@@ -210,13 +210,13 @@ orchestrator.chat(): 抽取 json_chat (1) + 回复 chat_raw (2)
 - `to_dict():118` 把分数 round 到 3 位，配上「等级 badge」「彩色标签」这类装饰，会把 0.005 级差异画成看似精确的可视化。
 - `docs/research/quality-and-feasibility-evaluation.md:64-70` [文档转述] 论证 5A 是「便利性认证」不是「价值认证」；:199-202 论证旅游由**最坏情况**与 peak-end 规则主导。顺滑的预演动画最容易把「直线估算、每站固定 75 分钟」这个已知粗糙处抹平。
 
-按 `experiments/ux-refactor/PLAN.md:28-30` 的裁决规则，**这些冲突一律以有效推荐优先**。
+按「有效推荐优先」的裁决规则（有效推荐与使用体验并行推进，冲突时以有效推荐裁决），**这些冲突一律以有效推荐优先**。
 
 ### 5.2 避免「界面花哨但内容仍错」的四条硬约束（可直接写进验收判据）
 
 1. **UI 是投影，不是第二真相**。`ui.components[].props` 只允许引用 `stops[]` / `risks[]` / `assessment` / `profile` 已有值；禁止 manifest 生成新景点名、票价、时间、理由文案。服务端做集合包含校验（沿用 `narrative.py:17-33` 的防幻觉硬约束与 `README.md:249`「服务端硬拦数据边界」的纪律）。
 2. **证据不足必须显式降级**。`data_confidence != verified` 或 `reasons` 为空的站，界面显示「依据不足」灰态，**不许用装饰性徽章填补空白**；`round(score,3)` 的值不许被画成置信度/质量分数条。
-3. **先过内容闸门，再谈 UI**。把 `experiments/ux-refactor/PLAN.md:33-35` 三项设为 UI 上线前置。最小可测闸门三条：
+3. **先过内容闸门，再谈 UI**。把有效推荐剩余三项（身份稀缺性补主分、高德评分阈值否决、TOPTW 时间窗改造）设为 UI 上线前置。最小可测闸门三条：
    - 故宫在「恢复/逃离」下不再 0.099（且不靠 hardcode 白名单绕过，要修 `_kind()` 的误判）；
    - 「美食/感官」与「文化/沉浸」top5 Jaccard < 1.0；
    - `sum(score_breakdown.values()) == score`（防止界面显示的分项与排序用的分数不是一回事）。
@@ -273,34 +273,34 @@ orchestrator.chat(): 抽取 json_chat (1) + 回复 chat_raw (2)
 | 2 | 让 LLM 现场生成 HTML/CSS/JS 并 `innerHTML` 注入 | `llm.py:44-48` 实测 glm-4-flash 不 force_json 就回自然语言；`app.js:346-368` 已用模板字符串拼 innerHTML 且 `stop.name` 未 esc（`esc()` 仅 :465 定义、部分使用）→ 开 XSS + 不可测。也是 Google「一分钟以上」风险的直接来源 [`waiting-and-process-visibility.md:202/240`，文档转述] |
 | 3 | 为界面再**串行**加一次 GLM 调用到生成行程链 | 现为 4~6 次串行（`orchestrator.py:73-158` + `narrative.py:153/165/187`）；`README.md:174` 已登记「生成行程超时」；`routers/chat.py:34` 每次真烧钱 |
 | 4 | 换模型 / 上 GPU / 引视频生成或扩散模型 | 任务硬约束；且 `quality-and-feasibility-evaluation.md:19-30` 说明外部数据不可落库/训练 [文档转述]，**加算力不解决数据缺口** |
-| 5 | 声称做「交互式视频」并交付视频文件 / 引 CDN 视频播放器 | `attractions` 无 media 列（`db.py:14-30`），`PLAN.md:135-137` 连图片上传都没做，315 景区零素材。没有素材的「视频」只能是假动画；诚实叫「行程预演」 |
+| 5 | 声称做「交互式视频」并交付视频文件 / 引 CDN 视频播放器 | `attractions` 无 media 列（`db.py:14-30`），街区/帖子卡片仍是渐变占位图、图片上传功能尚未做，315 景区零素材。没有素材的「视频」只能是假动画；诚实叫「行程预演」 |
 | 6 | 把高德 `rating` / `opentime_week` / POI 坐标写进 `attractions` 或喂模型当特征 | 协议 3.5/3.4 禁止存储、缓存、用于训练（`quality-and-feasibility-evaluation.md:19-30` [文档转述]）；只能在线读 + 进程内短 TTL |
 | 7 | 让 UI 自己产出/补全景点名、票价、时间、理由文案 | 与 `narrative.py:17-33` 防幻觉硬约束、`:36-98` 校验器、`README.md:249`「服务端硬拦数据边界」同一条纪律。UI 只能投影 |
-| 8 | 把 `round(score,3)` 或等级 badge 当「置信度/质量」可视化 | `recommend.py:118` + `experiments/ux-refactor/PLAN.md:44` 分数压缩 0.005 级 + `quality-and-feasibility-evaluation.md:64-70` 5A 是便利性认证 [文档转述]。画成分数条是精确的假象 |
+| 8 | 把 `round(score,3)` 或等级 badge 当「置信度/质量」可视化 | `recommend.py:118` + 分数压缩到 0.005 级（ux 线 Jaccard 诊断已记录该伤害） + `quality-and-feasibility-evaluation.md:64-70` 5A 是便利性认证 [文档转述]。画成分数条是精确的假象 |
 | 9 | 改 `/api/chat` 顶层响应结构、或改 `orchestrator.chat()` 签名来适配 UI | `docs/sse-streaming-design.md:207/472-478`：`test_agent_routing.py` 8 个用例直接打它、12 个测试文件依赖签名；`tests/test_agent_protocols.py:27` 等有全等断言。新字段只做加法、塞进 `itinerary.ui` |
-| 10 | 用 SSE 流式重构来「掩盖」生成式 UI 的慢，把两者捆成一个大改 | `docs/sse-streaming-design.md:525-539` 是 6 步重构、要动契约；`PLAN.md:117-126` 已把「对话交互整体重设计」列为独立未开始大改。捆一起会挤掉 P2 有效推荐，违反 `experiments/ux-refactor/PLAN.md:30` 的冲突裁决 |
-| 11 | 在有效推荐三项修复（身份稀缺性 / 评分阈值否决 / TOPTW 时间窗）落地前先上花哨组件 | `experiments/ux-refactor/PLAN.md:28-35`；[实跑] 故宫 0.0993、美食≡文化 top5 完全相同。界面会把这两个 bug 包装得更好看 |
+| 10 | 用 SSE 流式重构来「掩盖」生成式 UI 的慢，把两者捆成一个大改 | `docs/sse-streaming-design.md:525-539` 是 6 步重构、要动契约；「对话交互整体重设计」已单列为一项独立、尚未开始的大改。捆一起会挤掉 P2 有效推荐，违反「冲突时以有效推荐裁决」的规则 |
+| 11 | 在有效推荐三项修复（身份稀缺性 / 评分阈值否决 / TOPTW 时间窗）落地前先上花哨组件 | 该三项未完成即属未过内容闸门；[实跑] 故宫 0.0993、美食≡文化 top5 完全相同。界面会把这两个 bug 包装得更好看 |
 | 12 | 动 `data/wtt.db`、或让测试碰真实库 | `tests/conftest.py:25-39` tmp_db 重定向、`pyproject.toml:31`「不碰真实 data/wtt.db」、`README.md:46` 数据随仓库提供 |
 
 ---
 
 ## 8. 可执行结论（按优先级排序，不含代码实现）
 
-**裁决：先做有效推荐，UI 只做「可解释性」那部分。** 两条线并行，但一旦抢同一份工作量，按 `experiments/ux-refactor/PLAN.md:30` 让给推荐质量。
+**裁决：先做有效推荐，UI 只做「可解释性」那部分。** 两条线并行，但一旦抢同一份工作量，按「冲突时以有效推荐裁决」的规则让给推荐质量。
 
 1. **[内容闸门，先于一切 UI]** 修 `recommend.py` 三处：`_kind()` 对「故宫」类露天场所的误判（`:68-89, :225-226`）、`MOTIVATION_RULES["美食/感官"]` 补美食信号（`:57-60`）、`to_dict():118` 取消 `round(...,3)`。验收用 [实跑] 那两条命令复现前后对比。
 2. **[数据契约，零风险]** 在 `Scored` 补 `score_breakdown` / `match_reasons(code)` / `penalties` / `data_confidence`；`flow.generate_itinerary()` 补 `d["ui"]["context"]`。全部是「把已在算的东西留下来」，不加 LLM、不加表、不改顶层响应。
 3. **[生成式 UI 最小形态]** `app/services/itinerary_flow.py` 加纯函数 `build_ui_manifest()`，`app/static/app.js` 加白名单组件渲染器，`app/templates/chat.html` 的 `#result-block` 加一个容器。**LLM 调用数 +0**。
 4. **[交互式视频降级]** 只在 `app/static/app.js` 加 `previewItinerary(d)`（复用全局 `map` / `mapLayer` / `stops[].arrive`），零后端改动。交付时明说「无视频文件，是时间轴预演」。
 5. **[测试]** 新增 `tests/test_ui_manifest.py`（第 1 层）+ 在 `test_itinerary_endpoint.py` 加一条 `ui.schema` 断言（第 2 层），跑 `./.venv/Scripts/python.exe -m pytest -q` 确认 ≥275 passed 且全绿。JS 侧断言留在 `spike_sse_stream/` 手动跑。
-6. **[暂不做]** SSE 流式重构（`PLAN.md:117-126` 独立大改）、任何素材/视频资产、任何顶层新 API、任何 ORM/框架/构建链。
+6. **[暂不做]** SSE 流式重构（属「对话交互整体重设计」这项独立大改）、任何素材/视频资产、任何顶层新 API、任何 ORM/框架/构建链。
 
 ---
 
 ## 9. 本诊断未验证的事项（留给后续，不冒充结论）
 
 - GLM-4-Flash 生成结构化 UI 描述的**墙钟延迟** [未实测]：需按 §4.1 加一次计时探针再定预算。
-- `experiments/ux-refactor/PLAN.md:40` 的 7 动机 Top-5 Jaccard **全表矩阵** [文档转述，未重跑]；本诊断只复现了其中两个具体症状。
+- ux 线记录过的 7 动机 Top-5 Jaccard **全表矩阵** [文档转述，未重跑]；本诊断只复现了其中两个具体症状。
 - Google Research「一分钟以上」的原始论文/实验条件 [文档转述自 `waiting-and-process-visibility.md`]，未核原文；且它测的是生成完整网页，与本项目的短 JSON 不同量级。
 - `docs/research/quality-and-feasibility-evaluation.md` 里高德协议条款、Wikidata 可入库性、世界遗产数量 [文档转述]，本诊断未复核官方原文。
 - 前端 `app.js:346-368` 的 XSS 面是 [实读] 代码观察，**未做渗透验证**；结论是「不要扩大这个面」，不是「已存在可利用漏洞」。
