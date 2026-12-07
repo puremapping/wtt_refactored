@@ -21,6 +21,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest
 
 
+def pytest_addoption(parser):
+    """契约测试用：--update-baseline 重新生成 openapi-baseline.json"""
+    parser.addoption(
+        "--update-baseline",
+        action="store_true",
+        default=False,
+        help="重新生成 tests/baseline/openapi-baseline.json（改接口后使用）",
+    )
+
+
 @pytest.fixture()
 def tmp_db(tmp_path, monkeypatch):
     """临时数据库：init_db 建表，测试结束即弃。不碰 data/wtt.db。"""
