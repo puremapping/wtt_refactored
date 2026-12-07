@@ -21,7 +21,7 @@
 
 | 做 | 不做（v0.2） |
 |---|---|
-| 北京（真实数据 212 景区） | 其他省份真实数据 |
+| 北京（真实数据 315 景区） | 其他省份真实数据 |
 | 单日行程 | 多日行程 |
 | 动机多轮对话 | 用户系统 / 历史记录 |
 | 可解释推荐 + 一日行程 | B 端文旅局后台 |
@@ -32,7 +32,7 @@
 ## 三、架构
 
 ```
-┌─ 前端（Jinja2 + 原生 JS + Leaflet，无构建链）─┐
+┌─ 前端（web/ Vite 多页应用 + Leaflet，产物由后端托管）─┐
 │  左：多轮对话      右：画像面板 + 行程结果      │
 └───────────────────┬──────────────────────────┘
                     │ REST
@@ -52,7 +52,7 @@
     │            │             │
     │      ┌─────▼─────────────▼───┐
     │      │  SQLite (data/wtt.db) │
-    │      │  attractions 212      │
+    │      │  attractions 315      │
     │      │  transport   216      │
     │      │  crowd_index 217      │
     └──────┤  sessions             │
@@ -107,7 +107,7 @@
 | 数据 | 来源 | 状态 |
 |---|---|---|
 | 景区名录/门票/交通/人流 | [北京市公共数据开放平台](https://data.beijing.gov.cn) | 12 数据集 119,518 行 |
-| 景区坐标 | 高德地理编码 | 212 条已补（GCJ-02） |
+| 景区坐标 | 高德地理编码 | 315 条已补（GCJ-02） |
 | 天气 | 和风（未接入） | 公共域名将停服，需专属 Host |
 
 **其他省份**：PRD 规划用占位数据（`data_source: "placeholder"`），**v0.2 未实现**。
@@ -156,8 +156,8 @@ sessions      id, created_at, profile(JSON), motivations(JSON), itinerary(JSON)
 | 层 | 选型 |
 |---|---|
 | Web | FastAPI + Uvicorn |
-| 模板 | Jinja2 |
-| 前端 | 原生 JS + Leaflet（无构建链） |
+| 模板 | Jinja2（回落）/ Vite 构建产物（生产） |
+| 前端 | 原生 JS + Leaflet；2026-12 起加 Vite 构建，见 D-009 |
 | 数据库 | SQLite |
 | 大模型 | GLM-4 Flash（智谱 OpenAI 兼容端点） |
 | Embedding | 阿里云百炼 `text-embedding-v3`（1024 维）⚠️ 必须用 Workspace 专属端点 |
@@ -172,7 +172,7 @@ uv venv .venv --python 3.13
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 cp .env.example .env            # 填 key
 python -m app.scripts.import_data    # 导入数据
-python -m app.scripts.geocode_all    # 补坐标（约 212 次高德配额）
+python -m app.scripts.geocode_all    # 补坐标（约 315 次高德配额）
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8100
 ```
 
@@ -208,5 +208,5 @@ v0.2 第六节「已知问题（待修）」六项的处置结果：
 | 6 | 行程距离直线估算 | ⬜ 未做（高德路径规划 API 配额够，列为后续） |
 
 v0.8 重构共修复 12 个缺陷（BUG-1~12，含测试发现的 3 个计划外）、
-完成多城市数据彻底隔离、建立 308 项 pytest 安全网、结构分区收纳。
+完成多城市数据彻底隔离、建立 316 项 pytest 安全网、结构分区收纳。
 详见 `docs/archive/REFACTOR_PLAN.md`。

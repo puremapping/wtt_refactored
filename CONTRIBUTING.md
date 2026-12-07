@@ -117,7 +117,7 @@ re-export 的关键：父项目代码继续 `from app.services.profile import ..
 
 ### worktree / 多仓库
 
-- **worktree**：同一仓库的多个检出目录，同一分支不能同时检出两次（main 仍只有一条）。现在不建议开；真要并行，各自 clone 即可（天然隔离）。
+- **worktree**：同一仓库的多个检出目录，共用 `.git`；同一分支不能同时检出两次（main 仍只有一条）。本项目**已用** worktree 做多线并行；合并流程见 `CONTRIBUTING.md` 前文「分支与提交流程」。
 - **不需要多仓库链**（submodule / 多 remote）——都是同一门课程作业、同一套依赖，单仓库够用。
 
 ---

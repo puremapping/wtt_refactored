@@ -43,12 +43,12 @@ cp .env.example .env
 .venv/Scripts/python.exe -c "import secrets; print('ADMIN_TOKEN=' + secrets.token_hex(16))" >> .env
 ```
 
-**数据：** 仓库目录已含 `data/wtt.db`（212 景区 / 216 交通 / 217 人流，坐标已补，
+**数据：** 仓库目录已含 `data/wtt.db`（315 景区 / 216 交通 / 217 人流，坐标已补，
 交通与人流带城市维度）。**不需要重跑**导入与地理编码。仅在数据库损坏或换新数据源时才需要：
 
 ```bash
 .venv/Scripts/python.exe -m app.scripts.import_data    # 从 .research/ 重建库
-.venv/Scripts/python.exe -m app.scripts.geocode_all    # 补坐标（消耗 212 次高德配额）
+.venv/Scripts/python.exe -m app.scripts.geocode_all    # 补坐标（消耗 315 次高德配额）
 ```
 
 ## 2. 日常启动
@@ -150,7 +150,7 @@ curl -H "X-Admin-Token: <ADMIN_TOKEN>" "http://127.0.0.1:8100/api/analytics/repo
 ## 8. 测试
 
 ```bash
-# 全量测试（308 项，秒级，0 次 LLM 真调用，不碰真实数据库）
+# 全量测试（316 项，秒级，0 次 LLM 真调用，不碰真实数据库）
 .venv/Scripts/python.exe -m pytest
 
 # 端到端（需服务已启动；会真实调用 LLM，消耗费用）
@@ -231,13 +231,14 @@ app/
 │   ├── narrative.py         # 行程叙述 + 幻觉校验 + 评估
 │   ├── cities.py            # 城市注册表（从库里算，不写死）
 │   └── llm.py / tools.py / auth.py / analytics.py / posts.py / agents.py
-├── templates/  static/      # Jinja2 + 原生 JS + Leaflet（无构建链）
+├── web/                     # 前端：Vite 多页应用（源码 src/，产物 dist/）
+├── templates/  static/      # 回落模板（已冻结，web/dist 不存在时才用）
 └── scripts/                 # 数据导入 / 地理编码 / e2e 脚本
-tests/                       # pytest 安全网（308 项）
+tests/                       # pytest 安全网（316 项）
 ```
 
-**技术栈：** FastAPI · SQLite · Jinja2 · Leaflet · GLM-4 Flash
-**刻意不用：** 前后端分离构建链、Chainlit（地图需自写组件且依赖重）、bcrypt/passlib（标准库够用）、ORM（SQLite 直用）
+**技术栈：** FastAPI · SQLite · Vite（前端）· Leaflet · GLM-4 Flash
+**刻意不用：** Chainlit（地图需自写组件且依赖重）、bcrypt/passlib（标准库够用）、ORM（SQLite 直用）
 
 ## 关键设计
 
@@ -256,7 +257,7 @@ tests/                       # pytest 安全网（308 项）
 | 来源 | 用途 | 状态 |
 |---|---|---|
 | [北京市公共数据开放平台](https://data.beijing.gov.cn) | 景区名录/门票/交通/人流 | ✅ 12 数据集 119,518 行 |
-| [高德地图 Web 服务](https://lbs.amap.com) | 地理编码/路径规划 | ✅ 212 景区坐标已补 |
+| [高德地图 Web 服务](https://lbs.amap.com) | 地理编码/路径规划 | ✅ 315 景区坐标已补 |
 | VisitBeijing MCP | ~~实时人流~~ | ❌ 域名已失效，用平台数据替代 |
 | 和风天气 | 天气 | ⬜ 未接入 |
 
@@ -264,7 +265,7 @@ tests/                       # pytest 安全网（308 项）
 
 | 数据集 | 条数 |
 |---|---|
-| 北京市等级景区信息 | 212 |
+| 北京市等级景区信息 | 315 |
 | 等级景区门票信息 | 218 |
 | 等级景区交通信息 | 216 |
 | **重点景区饱和指数**（实时人流） | 217（去重后） |

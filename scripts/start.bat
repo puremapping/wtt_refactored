@@ -10,5 +10,6 @@ netstat -ano | findstr ":8100" | findstr "LISTENING" >nul && (
   exit /b 1
 )
 
+rem Frontend dev server runs separately: cd web && pnpm dev (http://127.0.0.1:5173)
 echo [Where to Travel] starting... http://127.0.0.1:8100/
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8100
