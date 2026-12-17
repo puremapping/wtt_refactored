@@ -1,12 +1,12 @@
-/* 浏览页：三页签 + 瀑布流 + 搜索 */
+import { renderWalks } from './walk-view.js';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 
-let currentTab = 'content';
+let currentTab = 'walks';
 let currentKeyword = '';
 let currentPage = 1;
 let hasMore = true;
-let loading = false;
+let pending = null;
 let me = null;
 
 // ── API ──
@@ -30,7 +30,6 @@ function esc(s) {
 }
 
 // ── 卡片 ──
-const TAB_LABEL = { content: '内容', inspiration: '旅游灵感', hot: '今日热榜' };
 
 function cardHTML(p) {
   const isInsp = p.type === 'inspiration';
@@ -63,42 +62,71 @@ function cardHTML(p) {
 }
 
 // ── 加载 ──
-async function loadPosts(reset = false) {
-  if (loading) return;
-  if (reset) { currentPage = 1; hasMore = true; $('#feed').innerHTML = ''; }
-  if (!hasMore) return;
+function refresh() {
+  pending?.abort();
+  pending = null;
+  currentPage = 1;
+  hasMore = true;
+  $('#feed').replaceChildren();
+  $('#loading').classList.add('hidden');
+  $('#empty').classList.add('hidden');
+  $('#retry').hidden = true;
+  $('#filter').hidden = !currentKeyword;
+  $('#filter span').textContent = `搜索「${currentKeyword}」`;
+  for (const b of $$('.tab')) {
+    const active = b.dataset.tab === currentTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active);
+  }
 
-  loading = true;
+  const featured = currentTab === 'walks';
+  $('#walks').hidden = !featured;
+  if (featured) renderWalks(currentKeyword);
+  $('#community').hidden = featured && !currentKeyword;
+  $('#post-heading').hidden = !featured;
+  loadPosts();
+}
+
+async function loadPosts() {
+  if ($('#community').hidden || pending || !hasMore || !$('#retry').hidden) return;
+  const request = new AbortController();
+  pending = request;
   $('#loading').classList.remove('hidden');
+  $('#empty').classList.add('hidden');
 
   try {
     const qs = new URLSearchParams({
-      tab: currentTab, page: currentPage, size: 20,
+      tab: currentTab === 'walks' ? 'content' : currentTab, page: currentPage, size: 20,
     });
     if (currentKeyword) qs.set('keyword', currentKeyword);
-
-    const d = await api('/api/posts?' + qs);
-
-    if (!d.items.length && reset) {
+    const d = await api('/api/posts?' + qs, { signal: request.signal });
+    if (request.signal.aborted) return;
+    if (!d.items.length && currentPage === 1) {
+      $('#empty').textContent = currentKeyword ? '暂时没有相关分享' :
+        { hot: '近 24 小时还没有上榜的分享', inspiration: '还没有人分享行程', content: '这里还没有旅行分享' }[currentTab];
       $('#empty').classList.remove('hidden');
-    } else {
-      $('#empty').classList.add('hidden');
     }
-
-    $('#feed').insertAdjacentHTML('beforeend',
-      d.items.map(cardHTML).join(''));
-
+    $('#feed').insertAdjacentHTML('beforeend', d.items.map(cardHTML).join(''));
     hasMore = d.has_more;
     currentPage++;
     bindCards();
   } catch (e) {
-    $('#feed').insertAdjacentHTML('beforeend',
-      `<div class="feed-state">加载失败：${esc(e.message)}</div>`);
+    if (request.signal.aborted) return;
+    $('#empty').textContent = '暂时无法加载社区内容';
+    $('#empty').classList.remove('hidden');
+    $('#retry').hidden = false;
   } finally {
-    loading = false;
-    $('#loading').classList.add('hidden');
+    if (pending === request) {
+      pending = null;
+      $('#loading').classList.add('hidden');
+    }
   }
 }
+
+$('#retry').onclick = () => {
+  $('#retry').hidden = true;
+  loadPosts();
+};
 
 function bindCards() {
   $$('.card').forEach((el) => {
@@ -114,7 +142,7 @@ function bindCards() {
     el.dataset.boundLike = '1';
     el.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!me) { location.href = '/chat'; return; }
+      if (!me) { location.href = '/login?next=%2F'; return; }
       try {
         const d = await api(`/api/posts/${el.dataset.like}/like`, { method: 'POST' });
         el.classList.toggle('on', d.liked);
@@ -205,22 +233,34 @@ $('#post-modal').onclick = (e) => {
   if (e.target.id === 'post-modal') $('#post-modal').classList.add('hidden');
 };
 
-// ── 页签 ──
-$$('.tab').forEach((btn) => {
+// 热榜只支持全站排行，不能把未过滤的榜单当作关键词命中。
+$$('.tab').forEach(btn => {
   btn.onclick = () => {
-    $$('.tab').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
     currentTab = btn.dataset.tab;
-    loadPosts(true);
+    if (currentTab === 'hot') currentKeyword = $('#search-input').value = '';
+    refresh();
   };
 });
 
-// ── 搜索 ──
-$('#search-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    currentKeyword = $('#search-input').value.trim();
-    loadPosts(true);
-  }
+function search(value) {
+  currentKeyword = value.trim();
+  $('#search-input').value = currentKeyword;
+  if (currentTab === 'hot') currentTab = 'walks';
+  refresh();
+}
+$('#search').onsubmit = e => {
+  e.preventDefault();
+  search($('#search-input').value);
+};
+$('#search-input').oninput = e => {
+  if (currentKeyword && !e.target.value) search('');
+};
+$('#filter button').onclick = () => search('');
+$$('.ideas button').forEach(btn => {
+  btn.onclick = () => {
+    currentTab = 'walks';
+    search(btn.textContent);
+  };
 });
 
 // 搜索框旁边的 AI 按钮：把词带进对话页
@@ -231,7 +271,7 @@ $('#btn-ai').onclick = () => {
 
 // ── 无限滚动 ──
 window.addEventListener('scroll', () => {
-  if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) {
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 600) {
     loadPosts();
   }
 });
@@ -249,8 +289,8 @@ function renderAuthNav() {
   }
 }
 
+refresh();
 (async function init() {
   try { me = (await api('/api/auth/me')).user; } catch (e) { me = null; }
   renderAuthNav();
-  loadPosts(true);
 })();

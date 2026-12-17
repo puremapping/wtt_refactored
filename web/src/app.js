@@ -10,13 +10,39 @@ let map = null;
 let mapLayer = null;
 let lastItinerary = null;
 let busy = false;
+let chatConfigured = true;
 let currentUser = null;      // 登录用户，null = 匿名
 
 // ────────── 基础 ──────────
 
+function selectPane(id) {
+  $('.layout').classList.toggle('show-trip', id === 'trip');
+  for (const button of document.querySelectorAll('.pane-switch button')) {
+    button.setAttribute('aria-pressed', button.getAttribute('aria-controls') === id);
+  }
+  if (id === 'trip') map?.invalidateSize();
+}
+
+for (const button of document.querySelectorAll('.pane-switch button')) {
+  button.onclick = () => selectPane(button.getAttribute('aria-controls'));
+}
+
 async function loadStats() {
   try {
-    const d = await (await fetch('/api/stats')).json();
+    const d = await getJSON('/api/stats');
+    if (d.chat_configured === false || d.attractions === 0) {
+      $('#service-note span').textContent = d.chat_configured === false
+        ? '本站尚未配置 AI 对话。你可以先整理出行需求，复制后留用。'
+        : '景区库还没有数据，暂时无法按景区自动编排行程。';
+      show($('#service-note'));
+    }
+    if (d.chat_configured === false) {
+      chatConfigured = false;
+      hide($('#starters'));
+      $('#input').placeholder = '写下目的地、出发时间和你的偏好…';
+      $('#btn-send').textContent = '复制';
+      $('#btn-send').onclick = copyDraft;
+    }
     $('#stats').textContent =
       `${d.attractions} 个景区 · ${d.crowd_index} 条人流`;
   } catch (e) { /* 忽略 */ }
@@ -173,8 +199,20 @@ function renderProfile(p) {
 
 // ────────── 发送 ──────────
 
+async function copyDraft() {
+  const field = $('#input');
+  if (!field.value.trim()) { field.focus(); return; }
+  try {
+    await navigator.clipboard.writeText(field.value);
+    $('#btn-send').textContent = '已复制';
+  } catch {
+    field.select();
+    $('#btn-send').textContent = '请手动复制';
+  }
+}
+
 async function send(text) {
-  if (busy) return;
+  if (busy || !chatConfigured) return;
   const t = (text || $('#input').value).trim();
   if (!t) return;
 
@@ -201,19 +239,12 @@ async function send(text) {
     }
 
     readyForItinerary = !!d.ready;
-    if (readyForItinerary && !lastItinerary) show($('#cta-block'));
+    $('#cta-block').classList.toggle('hidden', !readyForItinerary || !!lastItinerary);
+    $('#trip-tab').textContent = readyForItinerary && !lastItinerary ? '可生成行程' : '行程';
     show($('#btn-restart'));
 
     // AI 直接生成了行程
-    if (d.itinerary || d.action === 'generate') {
-      const it = d.itinerary;
-      if (it) {
-        lastItinerary = it;
-        renderItinerary(it);
-        show($('#result-block'));
-        $('#result-block').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }
+    if (d.itinerary) renderItinerary(d.itinerary);
 
     // AI 提议修改 → 显示确认卡片
     if (d.proposal) {
@@ -295,9 +326,7 @@ async function applyModification(p) {
       target: p.target,
     });
 
-    lastItinerary = d;
     renderItinerary(d);
-    show($('#result-block'));
     addMessage('assistant', '已经改好了，看看现在还合适吗？');
   } catch (e) {
     addMessage('assistant', `改不动：${e.message}`);
@@ -317,10 +346,7 @@ async function makeItinerary() {
   try {
     const d = await postJSON('/api/itinerary', { session_id: sessionId });
 
-    lastItinerary = d;
     renderItinerary(d);
-    show($('#result-block'));
-    $('#result-block').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     if (!currentUser) showLoginHint();
   } catch (e) {
@@ -332,6 +358,11 @@ async function makeItinerary() {
 }
 
 function renderItinerary(d) {
+  lastItinerary = d;
+  hide($('#cta-block'));
+  show($('#result-block'));
+  $('#trip-tab').textContent = '行程';
+  selectPane('trip');
   $('#narrative').textContent = d.narrative || '（未生成叙述）';
 
   const a = d.assessment || {};
@@ -368,16 +399,19 @@ function renderItinerary(d) {
       全程约 ${d.total_distance_km} 公里（直线估算）</div>`;
 
   renderMap(stops);
+  $('#result-block').scrollIntoView({ block: 'start' });
 }
 
 function renderMap(stops) {
-  if (!stops || !stops.length) return;
   const valid = stops.filter(s => s.lat != null && s.lon != null);
-  if (!valid.length) {
-    $('#map').innerHTML = '<div class="empty">无坐标数据</div>';
+  if (!valid.length || !window.L) {
+    map?.remove();
+    map = mapLayer = null;
+    $('#map').textContent = valid.length ? '地图暂时无法加载' : '无坐标数据';
     return;
   }
   if (!map) {
+    $('#map').replaceChildren();
     map = L.map('map').setView([valid[0].lat, valid[0].lon], 11);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 18, attribution: '&copy; OpenStreetMap',
@@ -396,13 +430,17 @@ function renderMap(stops) {
   if (coords.length > 1) {
     L.polyline(coords, { color: '#4c8dff', weight: 2.5, opacity: 0.85 }).addTo(mapLayer);
     map.fitBounds(coords, { padding: [30, 30] });
+  } else {
+    map.setView(coords[0], 13);
   }
-  setTimeout(() => map.invalidateSize(), 120);
+  requestAnimationFrame(() => map?.invalidateSize());
 }
 
 // ────────── 重置 ──────────
 
 function restart() {
+  selectPane('conversation');
+  $('#trip-tab').textContent = '行程';
   sessionId = null;
   readyForItinerary = false;
   lastItinerary = null;
@@ -411,16 +449,15 @@ function restart() {
   hide($('#cta-block'));
   hide($('#result-block'));
   hide($('#btn-restart'));
-  show($('#starters'));
-  $('#result-block').classList.add('hidden');
+  if (chatConfigured) show($('#starters'));
   if (mapLayer && map) { map.removeLayer(mapLayer); mapLayer = null; }
-  greet();
+  if (chatConfigured) greet();
   $('#input').focus();
 }
 
 function greet() {
   addMessage('assistant',
-    '你好，我是 Where to Travel 的旅行助手。\n\n先别急着说去哪——我更想知道，你这次是**为什么**想出去走走？',
+    '这次出发，你最想留点时间做什么？\n\n可以说说和谁一起去、能玩多久，或是想避开什么。',
     { name: '平台助手', team: 'Where to Travel', region: '', kind: 'local' });
 }
 
@@ -522,15 +559,17 @@ async function loadHistory(sid) {
   try {
     const d = await getJSON(`/api/history/${sid}`);
     hide($('#history-drawer'));
-    $('#messages').innerHTML = '';
+    restart();
+    $('#messages').replaceChildren();
+    hide($('#starters'));
+    renderProfile(d.profile || {});
+    show($('#btn-restart'));
     sessionId = d.session_id;
     (d.messages || []).forEach((m) => {
       addMessage(m.role === 'user' ? 'user' : 'assistant', m.content, m.source);
     });
-    if (d.itinerary) {
-      lastItinerary = d.itinerary;
+    if (d.itinerary?.stops?.length) {
       renderItinerary(d.itinerary);
-      show($('#result-block'));
     }
     addMessage('assistant', `（已载入 ${fmtTime(d.created_at)} 的对话，继续聊会接着这个会话。）`);
   } catch (e) { alert(e.message); }
@@ -550,7 +589,7 @@ $('#btn-itinerary').onclick = makeItinerary;
 $('#btn-restart').onclick = restart;
 
 $('#input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (chatConfigured && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     send();
   }
@@ -558,6 +597,7 @@ $('#input').addEventListener('keydown', (e) => {
 
 // 自动调整高度
 $('#input').addEventListener('input', function () {
+  if (!chatConfigured) $('#btn-send').textContent = '复制';
   this.style.height = 'auto';
   this.style.height = Math.min(this.scrollHeight, 140) + 'px';
 });
@@ -674,6 +714,7 @@ $('#input').focus();
   if (!q) return;
   const input = document.getElementById('input');
   if (input) {
+    hide($('#starters'));
     input.value = q;
     input.focus();
     input.style.height = 'auto';

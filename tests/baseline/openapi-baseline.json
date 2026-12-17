@@ -33,7 +33,7 @@
           "pages"
         ],
         "summary": "Chat Page",
-        "description": "AI 对话页\n\n⚠️ `q` 从浏览页搜索框的 AI 按钮带过来，前端填进输入框（不自动发送）",
+        "description": "AI 对话页\n\n⚠️ `q` 从浏览页搜索框的 AI 按钮带过来，前端填进输入框（不自动发送）\n构建产物模式下由前端读 location.search 取值。",
         "operationId": "chat_page_chat_get",
         "parameters": [
           {
@@ -98,7 +98,7 @@
           "pages"
         ],
         "summary": "Login Page",
-        "description": "独立的登录 / 注册页\n\nrole 可选：person | agency，用来预选身份（如从「我是文旅局」入口进来）\nnext：登录成功后的跳转目标",
+        "description": "独立的登录 / 注册页\n\nrole 可选：person | agency，用来预选身份（如从「我是文旅局」入口进来）\nnext：登录成功后的跳转目标\n构建产物模式下两者由前端从 URL 查询参数读取。",
         "operationId": "login_page_login_get",
         "responses": {
           "200": {
@@ -120,7 +120,7 @@
           "pages"
         ],
         "summary": "Console Page",
-        "description": "文旅局的智能体开发页\n\n⚠️ 只有 agency 身份可访问。个人用户进来会看到提示。",
+        "description": "文旅局的智能体开发页\n\n⚠️ 只有 agency 身份可访问。个人用户进来会看到提示。\n身份判定留在服务端 —— 前端判断只是体验，不是安全边界。",
         "operationId": "console_page_console_get",
         "parameters": [
           {
@@ -605,7 +605,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
               }
             }
           }
@@ -1718,6 +1720,44 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Stats": {
+        "properties": {
+          "attractions": {
+            "type": "integer",
+            "title": "Attractions"
+          },
+          "transport": {
+            "type": "integer",
+            "title": "Transport"
+          },
+          "crowd_index": {
+            "type": "integer",
+            "title": "Crowd Index"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "attractions_with_coord": {
+            "type": "integer",
+            "title": "Attractions With Coord"
+          },
+          "chat_configured": {
+            "type": "boolean",
+            "title": "Chat Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attractions",
+          "transport",
+          "crowd_index",
+          "sessions",
+          "attractions_with_coord",
+          "chat_configured"
+        ],
+        "title": "Stats"
       },
       "ValidationError": {
         "properties": {
