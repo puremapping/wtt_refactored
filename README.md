@@ -25,30 +25,42 @@
 
 ## 1. 首次部署
 
-```bash
-cd D:/fs/workspace/projects/wtt_refactored
+在仓库根目录打开 PowerShell。后端需要 Python 3.13+ 和 uv，前端需要 Node.js 和 pnpm。
 
-# 1.1 建虚拟环境（Python 3.13）
-uv venv .venv --python 3.13
-uv pip install --python .venv/Scripts/python.exe -e ".[dev]"
+```powershell
+uv sync --frozen --extra dev
 
-# 1.2 配置凭证
-cp .env.example .env
-#    编辑 .env，填入各项 key（获取方式见下方「凭证获取」）
+# 首次创建 .env。已有配置时请保留原文件，确认 SECRET_KEY 非空。
+if (!(Test-Path .env)) {
+  .venv/Scripts/python.exe -c "from pathlib import Path; import secrets; Path('.env').write_text(Path('.env.example').read_text(encoding='utf-8').replace('SECRET_KEY=', 'SECRET_KEY='+secrets.token_hex(32), 1), encoding='utf-8')"
+}
 
-# 1.3 生成 SECRET_KEY（登录 cookie 签名用，必须 —— 不配则拒绝启动）
-.venv/Scripts/python.exe -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32))" >> .env
-
-# 1.4 生成 ADMIN_TOKEN（数据看板用，可选但建议）
-.venv/Scripts/python.exe -c "import secrets; print('ADMIN_TOKEN=' + secrets.token_hex(16))" >> .env
+cd web
+pnpm install --frozen-lockfile
+pnpm build
+cd ..
 ```
 
-**数据：** 仓库目录已含 `data/wtt.db`（315 景区 / 216 交通 / 217 人流，坐标已补，
-交通与人流带城市维度）。**不需要重跑**导入与地理编码。仅在数据库损坏或换新数据源时才需要：
+按第 2 节启动服务。未构建 `web/dist` 时后端会使用旧模板，看不到新版发现页。
+开发时也可以另开一个终端，在 `web` 下执行 `pnpm dev`，访问 http://127.0.0.1:5173 。
 
-```bash
-.venv/Scripts/python.exe -m app.scripts.import_data    # 从 .research/ 重建库
-.venv/Scripts/python.exe -m app.scripts.geocode_all    # 补坐标（消耗 315 次高德配额）
+### 没有外部服务时先试什么
+
+- 在首页按心情筛选精选路线，打开卡片，切换 2 / 3 小时并复制行程。时间和站点为编辑示例，没有实时客流或开放状态校验。
+- “交给 AI 调整”会把当前路线预填到对话框。未设置 `GLM_API_KEY` 时可以编辑和复制需求。配置后重启服务，点击发送才会调用模型。
+- 社区帖子来自当前数据库，空库不会生成示例帖子。数据看板另需 `ADMIN_TOKEN`。
+
+### 接入景区数据
+
+公开仓库不含 `data/wtt.db` 或 `.research/`。服务首次启动会创建空库。下文北京统计是原项目导入后的规模，自动编排需要另行准备景区数据。
+
+```powershell
+# 成都名录随仓库提供。未设置 AMAP_KEY 时只导入名录，配置后会调用高德补坐标。
+.venv/Scripts/python.exe -m app.scripts.import_chengdu
+
+# 北京需要先把 app/scripts/import_data.py 列出的原始文件放入 .research/
+.venv/Scripts/python.exe -m app.scripts.import_data
+.venv/Scripts/python.exe -m app.scripts.geocode_all    # 消耗高德配额
 ```
 
 ## 2. 日常启动
@@ -60,7 +72,7 @@ scripts\start.bat          # 或：
 
 | 地址 | 用途 |
 |---|---|
-| http://127.0.0.1:8100/ | 浏览页（瀑布流社区：内容 / 行程灵感 / 今日热榜） |
+| http://127.0.0.1:8100/ | 发现页（精选路线 / 最新分享 / 旅游灵感 / 今日热榜） |
 | http://127.0.0.1:8100/chat | AI 对话页（动机挖掘 + 行程生成） |
 | http://127.0.0.1:8100/me | 个人主页（资料 / 旅游回忆 / 站内消息） |
 | http://127.0.0.1:8100/login | 登录 / 注册（person 或 agency 身份） |
@@ -150,8 +162,11 @@ curl -H "X-Admin-Token: <ADMIN_TOKEN>" "http://127.0.0.1:8100/api/analytics/repo
 ## 8. 测试
 
 ```bash
-# 全量测试（316 项，秒级，0 次 LLM 真调用，不碰真实数据库）
-.venv/Scripts/python.exe -m pytest
+# 后端与小程序回归（不调用真实 LLM，不碰真实数据库）
+.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/
+
+# 精选路线（Node.js 20+）
+node --test web/tests/walks.test.js
 
 # 端到端（需服务已启动；会真实调用 LLM，消耗费用）
 .venv/Scripts/python.exe app/scripts/test_user_system_e2e.py
@@ -234,7 +249,7 @@ app/
 ├── web/                     # 前端：Vite 多页应用（源码 src/，产物 dist/）
 ├── templates/  static/      # 回落模板（已冻结，web/dist 不存在时才用）
 └── scripts/                 # 数据导入 / 地理编码 / e2e 脚本
-tests/                       # pytest 安全网（316 项）
+tests/                       # pytest 安全网
 ```
 
 **技术栈：** FastAPI · SQLite · Vite（前端）· Leaflet · GLM-4 Flash
@@ -284,7 +299,7 @@ tests/                       # pytest 安全网（316 项）
 2. 【用户中心 - 我的唯一码】获取 key
 3. ⚠️ key 是**滚动值**，每次访问页面都会刷新并使旧值失效
 
-**注：** 数据已随仓库提供（`data/wtt.db`），日常运行不需要此 key。
+**注：** 已有北京原始文件时可直接导入，见第 1 节。
 </details>
 
 <details>

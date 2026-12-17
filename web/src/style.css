@@ -397,7 +397,8 @@ button.st {
   .layout { grid-template-columns: 1fr; }
   .chat-pane { border-right: none; }
   .side-pane { display: none; }
-  .side-pane.mobile-visible { display: flex; }
+  .show-trip .chat-pane { display: none; }
+  .show-trip .side-pane { display: flex; }
   .messages { padding: 18px 16px 8px; }
   .composer { padding: 12px 16px 6px; }
   .starters { padding: 4px 16px 16px; }
@@ -499,4 +500,56 @@ button.st {
 }
 .modal-card input:focus, .modal-card textarea:focus {
   background: #fff; border-color: #4c8dff;
+}
+
+
+/* 与发现页共用纸色和深绿，只影响行程助手。 */
+.planner {
+  --bg: #fbf9f3;
+  --card: white;
+  --card-2: #edf3ed;
+  --line: #d6e1d9;
+  --fg: #163e3b;
+  --fg-dim: #475e57;
+  --fg-mute: #64756e;
+  --muted: var(--fg-mute);
+  --accent: #0b655a;
+  --accent-2: #163e3b;
+  --ok: #177249;
+  --warn: #9a5807;
+  --danger: #b93232;
+  height: 100dvh;
+}
+.planner .logo { font: bold 21px Georgia, serif; color: var(--accent-2); }
+.planner .narrative, .planner .user-box { color: var(--fg); }
+.planner a { color: var(--accent); }
+.planner .nav-link { border-color: var(--line); }
+.planner .top, .planner .header-right { gap: 10px; flex-wrap: wrap; }
+.planner .header-right { white-space: nowrap; }
+.planner .loading { background: #fbf9f3e6; }
+.planner .side-pane { min-width: 0; }
+.planner .side-block { flex: none; overflow-wrap: anywhere; }
+.planner .composer { padding-bottom: 16px; }
+.planner textarea#input { min-width: 0; }
+#service-note {
+  padding: 12px 18px; font-size: 14px; color: #65421b; background: #fcedd7;
+}
+.pane-switch { display: none; }
+@media (max-width: 900px) {
+  .pane-switch { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+  .pane-switch button {
+    flex: 1; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+    color: var(--fg-dim); background: transparent;
+  }
+  .pane-switch [aria-pressed="true"] {
+    color: var(--accent); font-weight: bold; border-color: currentColor;
+  }
+  .planner .layout { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+  .planner .stats, .planner .org-name, .planner .role-badge { display: none; }
+  .planner .logo { font-size: 18px; }
+  .planner .user-name { max-width: 80px; }
+  .planner .msg-stack { max-width: 94%; }
+  .planner .starters { max-height: 22dvh; overflow: auto; }
+  .planner .composer { padding-inline: 12px; }
+  .planner textarea#input { font-size: 16px; max-height: min(28dvh, 150px); }
 }

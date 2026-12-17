@@ -6,7 +6,7 @@
 <title>Where to Travel — 先搞清楚为什么去</title>
 <link rel="stylesheet" href="/src/style.css">
 </head>
-<body>
+<body class="planner">
 
 <header class="top">
   <div class="brand">
@@ -22,10 +22,17 @@
   </div>
 </header>
 
+<nav class="pane-switch" aria-label="行程助手">
+  <button aria-controls="conversation" aria-pressed="true">对话</button>
+  <button id="trip-tab" aria-controls="trip" aria-pressed="false">行程</button>
+</nav>
 <div class="layout">
 
   <!-- 左栏：对话 -->
-  <main class="chat-pane">
+  <main class="chat-pane" id="conversation">
+    <div id="service-note" class="hidden" role="status">
+      <span></span> <a href="/">浏览精选路线</a>
+    </div>
     <div id="messages" class="messages"></div>
 
     <div class="composer">
@@ -44,7 +51,7 @@
   </main>
 
   <!-- 右栏：画像 + 行程 -->
-  <aside class="side-pane">
+  <aside class="side-pane" id="trip">
     <div class="side-block">
       <h3>我了解到的</h3>
       <div id="profile" class="profile">
@@ -88,7 +95,7 @@
 </div>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <!-- 历史会话抽屉 -->
 <div id="history-drawer" class="drawer hidden">

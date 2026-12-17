@@ -231,6 +231,17 @@ def test_anonymous_modify_updates_memory_session(client, tmp_db, monkeypatch):
 
 # ── 只读接口 ──
 
+@pytest.mark.parametrize("value, expected", [("", False), ("example-only", True)])
+def test_chat_configuration_flag(client, monkeypatch, value, expected):
+    from app.core import config
+
+    monkeypatch.setattr(config, "GLM_API_KEY", value)
+    data = client.get("/api/stats").json()
+    assert data["chat_configured"] is expected
+    assert data["attractions"] == 0
+    assert "example-only" not in str(data)
+
+
 def test_stats_and_attractions(client, seed_beijing):
     r = client.get("/api/stats")
     assert r.json()["attractions"] == 5

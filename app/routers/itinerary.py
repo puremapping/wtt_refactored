@@ -7,7 +7,9 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
+from app.core import config
 from app.core.db import connect
 from app.routers.deps import current_user_optional
 from app.services import analytics as ana
@@ -152,8 +154,17 @@ def list_attractions(limit: int = 50, district: str = None):
     return {"count": len(rows), "items": rows}
 
 
+class Stats(BaseModel):
+    attractions: int
+    transport: int
+    crowd_index: int
+    sessions: int
+    attractions_with_coord: int
+    chat_configured: bool
+
+
 @router.get("/api/stats")
-def stats():
+def stats() -> Stats:
     """数据统计"""
     with connect() as conn:
         out = {}
@@ -161,7 +172,7 @@ def stats():
             out[t] = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
         out["attractions_with_coord"] = conn.execute(
             "SELECT COUNT(*) FROM attractions WHERE lon IS NOT NULL").fetchone()[0]
-    return out
+    return Stats(**out, chat_configured=bool(config.GLM_API_KEY.strip()))
 
 
 @router.get("/api/health")
