@@ -44,3 +44,8 @@ web/node_modules/
 web/dist/
 web/.vite/
 
+# 存档的旧版前端（web-classic/），同样不跟踪派生目录
+web-classic/node_modules/
+web-classic/dist/
+web-classic/.vite/
+
