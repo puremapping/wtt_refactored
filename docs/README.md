@@ -20,6 +20,7 @@
 | `design/DESIGN-user-system.md` | 用户系统与行为分析（v0.4）：登录、匿名政策、事件留痕 |
 | `design/INFORMATION-ARCHITECTURE.md` | 信息组织与标签体系 |
 | `design/NAVIGATION-AND-TAGS.md` | 导航与标签设计 |
+| `design/DEVELOPER-MODULE-MAP.md` | 开发者模块写者矩阵与契约清单：9 模块卡、写者矩阵、契约/不变量、三条轻量导航 |
 | `design/sse-streaming-design.md` | SSE 流式方案（6 步重构、契约变更） |
 
 ## research/ — 调研
