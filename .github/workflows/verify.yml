@@ -1,0 +1,28 @@
+name: verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install Python deps
+        run: uv sync --extra dev
+
+      - name: Python tests
+        run: uv run pytest tests/ products/miniapp/mvp/tests/
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Node tests (walks)
+        run: node --test web/tests/walks.test.js
