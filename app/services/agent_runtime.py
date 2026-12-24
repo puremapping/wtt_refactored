@@ -28,8 +28,39 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Optional
+
+# 外部智能体响应体上限（1 MiB）。超过直接降级，不解析、不透传原文。
+MAX_RESPONSE_BYTES = 1024 * 1024
+
+_ALLOWED_SCHEMES = ("http", "https")
+
+
+def is_valid_endpoint(endpoint: Any) -> bool:
+    """外部智能体调用地址校验（纯函数，不碰网络/数据库）。
+
+    只允许 http/https 且 hostname 非空 —— 地址由机构用户可控、服务端转发，
+    放行 `file:` / `ftp:` / `javascript:` / `data:` 或无主机地址会形成
+    本地文件读取或访问非预期资源的通道。
+
+    大小写协议（HTTP:// / HTTPS://）与带端口/路径/查询串地址按标准 URL 解析后允许。
+    """
+    url = (endpoint or "").strip() if isinstance(endpoint, str) else ""
+    if not url:
+        return False
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return False
+    if (parsed.scheme or "").lower() not in _ALLOWED_SCHEMES:
+        return False
+    try:
+        host = parsed.hostname
+    except ValueError:
+        return False
+    return bool(host)
 
 # ──────────────────────────────────────────────────────────────
 # 抽象
@@ -179,17 +210,54 @@ class ExternalAgent(RegionAgent):
 
     kind = "external"
     TIMEOUT = 20         # 秒。Dify 走大模型可能要十几秒，8 秒会误判超时
+    MAX_RESPONSE_BYTES = MAX_RESPONSE_BYTES   # 1 MiB；单实例可被行内配置覆盖
 
     def __init__(self, row: dict, opener=None):
         """opener 可注入（测试用）—— 签名 (url, data, headers, timeout) -> bytes"""
         super().__init__(row)
-        self.endpoint = (row.get("endpoint") or "").strip()
-        self.auth = (row.get("auth") or "").strip()
+        # 类型守卫：非字符串（手改库/脏数据）按缺失处理，不因 .strip() 崩溃
+        raw_endpoint = row.get("endpoint")
+        self.endpoint = raw_endpoint.strip() if isinstance(raw_endpoint, str) else ""
+        raw_auth = row.get("auth")
+        self.auth = raw_auth.strip() if isinstance(raw_auth, str) else ""
 
         from app.services.agent_protocols import get_protocol
         self.protocol = get_protocol(row.get("protocol"))
 
+        limit = row.get("max_response_bytes")
+        if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0:
+            self.max_response_bytes = limit
+        else:
+            self.max_response_bytes = self.MAX_RESPONSE_BYTES
+
         self._opener = opener or _default_opener
+
+    def _redact(self, reason: str) -> str:
+        """把配置的鉴权凭证明文从降级原因里抹掉（上游错误正文可能回显）。
+
+        完整 `auth`（如 `Bearer sk-xxx`）与其中的凭证段都替换为 `[已脱敏]`；
+        先替换更长的串，避免先替换凭证段后留下 `Bearer ` 残片。
+        """
+        if not reason or not self.auth:
+            return reason
+        secrets = {self.auth}
+        parts = self.auth.split()
+        if len(parts) > 1 and len(parts[-1]) >= 4:
+            secrets.add(parts[-1])
+        for secret in sorted(secrets, key=len, reverse=True):
+            if secret:
+                reason = reason.replace(secret, "[已脱敏]")
+        return reason
+
+    def _degrade(self, reason: str) -> Answer:
+        return Answer("", degraded=True, reason=self._redact(reason))
+
+    def _response_size(self, raw: Any) -> Optional[int]:
+        if isinstance(raw, str):
+            return len(raw.encode("utf-8"))
+        if isinstance(raw, (bytes, bytearray)):
+            return len(raw)
+        return None
 
     def answer(self, question: str, context: Optional[dict] = None) -> Answer:
         q = (question or "").strip()
@@ -197,6 +265,9 @@ class ExternalAgent(RegionAgent):
             return Answer("", degraded=True, reason="问题为空")
         if not self.endpoint:
             return Answer("", degraded=True, reason="缺少调用地址")
+        if not is_valid_endpoint(self.endpoint):
+            # 存量脏数据（手改库/旧版本写入）：调用前直接降级，不发起任何外部请求
+            return self._degrade("调用地址不合法（仅支持 http/https 且需包含主机名）")
 
         payload = self.protocol.build_payload(
             question=q,
@@ -217,18 +288,24 @@ class ExternalAgent(RegionAgent):
                 detail = (e.read() or b"").decode("utf-8", "replace")[:200]
             except Exception:
                 pass
-            return Answer("", degraded=True,
-                          reason=f"外部智能体返回 {e.code}：{detail}".rstrip("："))
+            return self._degrade(
+                f"外部智能体返回 {e.code}：{detail}".rstrip("："))
         except Exception as e:
-            return Answer("", degraded=True, reason=f"外部智能体调用失败: {e}")
+            return self._degrade(f"外部智能体调用失败: {e}")
+
+        size = self._response_size(raw)
+        if size is not None and size > self.max_response_bytes:
+            # 超限：不解析、不透传原文，也不把原文写进原因
+            return self._degrade(
+                f"外部智能体响应过大（超过 {self.max_response_bytes} 字节）")
 
         try:
             text = self.protocol.parse_response(raw)
         except Exception as e:
-            return Answer("", degraded=True, reason=f"解析外部返回失败: {e}")
+            return self._degrade(f"解析外部返回失败: {e}")
 
         if not text:
-            return Answer("", degraded=True, reason="外部返回内容里没有回答")
+            return self._degrade("外部返回内容里没有回答")
         return Answer(text)
 
 

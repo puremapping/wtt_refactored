@@ -13,6 +13,9 @@ from datetime import datetime
 from typing import Optional
 
 from app.core.db import connect
+from app.services.agent_runtime import is_valid_endpoint
+
+ENDPOINT_INVALID_MSG = "调用地址仅支持 http/https 且需包含主机名"
 
 
 def _now():
@@ -68,8 +71,16 @@ def create_agent(team_id: str, creator_id: str, name: str,
         raise ValueError("智能体名称不能为空")
     if kind not in ("builtin", "external"):
         raise ValueError(f"未知的智能体类型：{kind}")
-    if kind == "external" and not (endpoint or "").strip():
+    # 非字符串 endpoint（数字/数组/布尔等）按非法地址处理，不得因 AttributeError 变 500
+    if endpoint is not None and not isinstance(endpoint, str):
+        raise ValueError(ENDPOINT_INVALID_MSG)
+    ep = (endpoint or "").strip()
+    if kind == "external" and not ep:
         raise ValueError("外部智能体必须填写调用地址")
+    if ep and not is_valid_endpoint(ep):
+        # 只接受 http/https 且 hostname 非空；错误文本不回显原地址（查询串可能带敏感信息）
+        raise ValueError(ENDPOINT_INVALID_MSG)
+    auth_text = auth.strip() if isinstance(auth, str) else ""
 
     from app.services.agent_protocols import get_protocol
     proto = get_protocol(protocol).key      # 不认识的一律落成 generic
@@ -84,7 +95,7 @@ def create_agent(team_id: str, creator_id: str, name: str,
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (aid, team_id, creator_id, name.strip(), region.strip() or None,
              description.strip() or None, prompt.strip() or None, "draft",
-             kind, endpoint.strip() or None, auth.strip() or None, proto,
+             kind, ep or None, auth_text or None, proto,
              now, now))
     return aid
 
@@ -106,6 +117,15 @@ def update_agent(agent_id: str, team_id: str, **fields) -> bool:
     sets = {k: v for k, v in fields.items() if k in allowed}
     if not sets:
         return False
+
+    # endpoint 非空时必须是合法 http/https 地址（空串允许，用于清空；发布准入会再拦）
+    # 非字符串 endpoint（数字/数组/布尔等）一律判非法，避免 AttributeError → 500
+    if "endpoint" in sets:
+        ep_val = sets["endpoint"]
+        if ep_val is not None and not isinstance(ep_val, str):
+            raise ValueError(ENDPOINT_INVALID_MSG)
+        if (ep_val or "").strip() and not is_valid_endpoint(ep_val):
+            raise ValueError(ENDPOINT_INVALID_MSG)
 
     # auth 空串 → 存 NULL（库里 empty 和 NULL 都表示「没有」，统一成 NULL）
     if sets.get("auth") == "":
@@ -157,8 +177,13 @@ def _publish_problems(row: dict) -> list:
         problems.append("缺少覆盖地区（主智能体靠它路由）")
 
     if kind == "external":
-        if not (row.get("endpoint") or "").strip():
+        raw_endpoint = row.get("endpoint")
+        if raw_endpoint is None or (isinstance(raw_endpoint, str)
+                                    and not raw_endpoint.strip()):
             problems.append("缺少调用地址")
+        elif not isinstance(raw_endpoint, str) or not is_valid_endpoint(raw_endpoint):
+            # 非字符串脏值安全判为非法，不抛异常、不回显原值
+            problems.append(ENDPOINT_INVALID_MSG)
     elif kind == "builtin":
         if not (row.get("prompt") or "").strip():
             problems.append("缺少人设/话术")

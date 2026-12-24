@@ -28,12 +28,14 @@ _ROOT = Path(__file__).resolve().parents[4]   # platform→mvp→miniapp→produ
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 from wtt_core.profile import (  # noqa: E402
-    PROFILE_FIELDS, public_profile, profile_summary,
+    PROFILE_FIELDS, profile_summary,
 )
 from wtt_core.auth import hash_password, verify_password  # noqa: E402
 
 from fixtures import DEMO_USERS, DEMO_PASSWORD  # noqa: E402
-from prompt_injection import build_system_prompt, select_guide_version  # noqa: E402
+from prompt_injection import (  # noqa: E402
+    build_system_prompt, normalize_profile, select_guide_version,
+)
 
 app = FastAPI(title="wtt platform (MVP stub)", version="0.2")
 app.add_middleware(
@@ -146,13 +148,15 @@ def get_context(token: str = Query(...)):
     user = next(u for u in DEMO_USERS.values() if u["id"] == rec["user_id"])
 
     raw = user["profile"]
-    profile = public_profile(raw)          # 剔除 _ 内部字段
+    # US5 / FR-013：导出前先走统一画像规范化（列表字段/占位词/类型清洗，
+    # 保留 destination/origin 等非敏感字段的非占位值；剔除 _ 内部字段）。
+    profile = normalize_profile(raw)
     # 结构性剥离：原话不出平台。用 pop 而不是过滤条件，
-    # 保证即使将来 public_profile 改了也不会把它带出去。
+    # 保证即使将来 normalize_profile 改了也不会把它带出去。
     profile.pop("summary", None)
 
     # 概括 = 结构化字段拼接（profile_summary 只处理固定字段，不含自由文本）
-    # 传的是已剥离的 profile —— 防御性写法：将来函数改了也不会泄漏原话
+    # 传的是已规范化、已剥离 summary 的 profile —— 防御性写法：将来函数改了也不会泄漏原话
     abstract = profile_summary(profile)
 
     version = select_guide_version(profile)
