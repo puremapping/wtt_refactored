@@ -24,6 +24,11 @@ _load_env()
 # ---- 数据库 ----
 DB_PATH = BASE_DIR / "data" / "wtt.db"
 
+# ---- 对话引导策略（004 feature）----
+# 服务端策略开关：baseline = 改造前行为；guided = 启用引导策略库。
+# 只由服务端环境变量控制，公开 API 不暴露该参数。
+GUIDANCE_STRATEGY = os.environ.get("GUIDANCE_STRATEGY", "guided").strip().lower()
+
 # ---- 前端构建产物（可插拔）----
 # 默认 web/dist。换前端只需把构建产物放到任意目录，然后设 WTT_FRONTEND_DIST。
 # 相对路径按 BASE_DIR 解析，绝对路径原样使用。

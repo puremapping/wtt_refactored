@@ -31,6 +31,10 @@ from app.services.conversation.prompts import (
     _build_extract_messages,
     _build_reply_messages,
 )
+from app.services.conversation.guidance import (
+    build_guidance_decision,
+    enforce_guidance,
+)
 from app.services.conversation.policies import (
     _clean_reply,
     _fallback_reply,
@@ -47,14 +51,33 @@ def chat(session_id: Optional[str], user_text: str,
          llm: Optional[LLM] = None,
          current_itinerary: dict = None,
          user_id: str = None,
-         region_agent: Optional[object] = None) -> Conversation:
+         region_agent: Optional[object] = None,
+         strategy_mode: Optional[str] = None) -> Conversation:
     """处理一轮对话：用户说话 → AI 回复 + 更新画像 + 可能的工具调用
 
     `region_agent`：本轮的文旅局智能体（已由调用方按地区找好）。
       传了才会尝试接管 —— 编排层不查库，查库是 routers/chat.py 的事。
       接管判定见 `_try_delegate()`：本地引擎有事要干时不接管。
+
+    `strategy_mode`：服务端策略开关（契约 C1），只允许内部调用方传入：
+      - None（默认）：回读 config.GUIDANCE_STRATEGY；
+      - "baseline"：强制保持改造前行为；
+      - "guided"：启用引导策略 —— 画像合并与 ready 判定后确定性生成
+        GuidanceDecision（写内部 conv.guidance），回复 prompt 追加策略指令，
+        并对未接管的本地回复执行确定性硬策略兜底；全程不新增模型调用。
+      其他值抛 ValueError；公开 router 不接受客户端 strategy 参数。
     """
     llm = llm or LLM()
+
+    # 0. 策略模式判定（先于任何 LLM 调用 / 会话操作）
+    from app.core.config import GUIDANCE_STRATEGY
+    mode = (strategy_mode if strategy_mode is not None
+            else GUIDANCE_STRATEGY)
+    if mode not in ("baseline", "guided"):
+        raise ValueError(f"未知策略模式: {mode!r}（只接受 baseline / guided / None）")
+    # baseline：完全保持改造前编排行为，不产生 GuidanceDecision（C2）；
+    # guided：决策在画像合并与 ready 判定后构建（见第 5.5 步）。
+    guided = mode == "guided"
 
     # 1. 取或建会话
     conv = load_session(session_id, user_id) if session_id else None
@@ -111,12 +134,21 @@ def chat(session_id: Optional[str], user_text: str,
     # 5. 服务端判据（不信 LLM 自报）
     conv.ready = _is_ready(conv.profile)
 
+    # 5.5 guided 策略决策（FR-001）：画像合并与 ready 判定后确定性计算。
+    #     纯本地计算，不新增模型调用；不直接修改画像。
+    guidance_decision = None
+    if guided:
+        guidance_decision = build_guidance_decision(
+            profile=conv.profile, turn=conv.turn, user_text=user_text,
+            ready=conv.ready, strategy_mode="guided")
+
     # 6. 生成回复（独立调用，带 tools，可能返回 tool_calls）
     reply = ""
     tool_calls = []
     try:
         msg = llm.chat_raw(
-            _build_reply_messages(conv, itinerary=current_itinerary),
+            _build_reply_messages(conv, itinerary=current_itinerary,
+                                  guidance=guidance_decision),
             temperature=0.6,
             tools=get_tools(has_itinerary=bool(current_itinerary)),
         )
@@ -149,7 +181,8 @@ def chat(session_id: Optional[str], user_text: str,
     if not reply and not tool_calls and _raw_count > 0:
         try:
             msg2 = llm.chat_raw(
-                _build_reply_messages(conv, itinerary=current_itinerary),
+                _build_reply_messages(conv, itinerary=current_itinerary,
+                                      guidance=guidance_decision),
                 temperature=0.6,
                 tools=None,          # ← 不给工具，逼它说话
             )
@@ -208,11 +241,27 @@ def chat(session_id: Optional[str], user_text: str,
         # 模型返回 tool_calls 时 content 常为空 —— 不能直接兜底成「能再多说说吗」
         reply = _fallback_reply(tool_calls, conv)
 
+    # ── guided 硬策略兜底（FR-003 / FR-005，契约 C3）────────────────
+    # 仅对未被机构接管、未被数据边界拦截、无工具调用的本地回复执行；
+    # 兜底替换是确定性话术替换，绝不新增模型调用。
+    #   - 工具被拦后的无 tools 重问路径：reply 已在本函数重问处产出，
+    #     同样走这条兜底 → 全路径同一策略意图（FR-005）。
+    #   - 数据边界拦截 / 机构接管 / 工具轮次各有自己的回复语义，不覆盖。
+    if (guidance_decision is not None and not reply_source
+            and not blocked and not tool_calls):
+        if not reply:
+            reply = guidance_decision.fallback_text
+        reply = enforce_guidance(reply, guidance_decision)
+
     conv.messages.append({"role": "assistant", "content": reply})
     # 来源跟着消息走，历史会话载入时才能还原「谁答的」
     if reply_source:
         conv.messages[-1]["source"] = reply_source
     conv.tool_calls = tool_calls          # 供上层执行
+    # 内部决策记录（C2）：guided 存 JSON 形状，baseline 恒为 None。
+    # ⚠️ 只进内部字段，绝不进 to_dict() / 公开 profile。
+    conv.guidance = (guidance_decision.to_dict()
+                     if guidance_decision is not None else None)
     save_session(conv, user_id)
     return conv
 

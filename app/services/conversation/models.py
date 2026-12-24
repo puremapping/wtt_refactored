@@ -15,6 +15,9 @@ class Conversation:
     created_at: str = ""
     tool_calls: list = field(default_factory=list)    # 本轮 LLM 请求调用的工具
     itinerary: dict = field(default_factory=dict)     # 当前行程（匿名会话需要）
+    # 内部字段：guided 模式的 GuidanceDecision 决策记录（C2）。
+    # ⚠️ 绝不进 to_dict() —— 公开 API 不外泄策略内部状态。
+    guidance: dict | None = None
 
     def to_dict(self):
         return {

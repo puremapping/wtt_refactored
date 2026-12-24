@@ -146,11 +146,17 @@ def _format_itinerary_brief(itinerary: dict) -> str:
             + (f"\n风险：{risk}" if risk else ""))
 
 
-def _build_reply_messages(conv: "Conversation", itinerary: dict = None):
-    """生成回复用的消息（带对话历史 + 当前行程）
+def _build_reply_messages(conv: "Conversation", itinerary: dict = None,
+                          guidance=None):
+    """生成回复用的消息（带对话历史 + 当前行程 + 可选引导策略指令）
 
     itinerary：右侧当前展示的行程。传进来让 AI「看得见」用户在看什么，
     这样用户说「最后那个太远了」时，AI 知道「最后那个」指哪。
+
+    guidance：guided 模式的 GuidanceDecision（或其 to_dict()）。
+    ⚠️ None（baseline / 未启用）时输出与改造前**完全一致** —— 策略指令
+       只能追加，不得改动既有「事实诚实 / 城市边界 / 明确指令优先 /
+       简短风格」规则（契约 C3）。
     """
     # ⚠️ 城市列表从数据库算，不写死在 prompt 里 —— 加城市只导入数据，不改代码
     system = REPLY_PROMPT.replace(
@@ -167,6 +173,15 @@ def _build_reply_messages(conv: "Conversation", itinerary: dict = None):
         ctx.append(_format_itinerary_brief(itinerary).strip())
     if ctx:
         msgs.append({"role": "system", "content": "\n\n".join(ctx)})
+
+    # guided：追加策略指令段（baseline 不追加，保持改造前语义）
+    if guidance is not None:
+        from app.services.conversation.guidance import (
+            build_guidance_instructions,
+        )
+        instructions = build_guidance_instructions(guidance)
+        if instructions:
+            msgs.append({"role": "system", "content": instructions})
 
     msgs += conv.messages[-20:]
     return msgs

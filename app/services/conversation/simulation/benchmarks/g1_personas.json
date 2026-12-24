@@ -1,0 +1,929 @@
+{
+  "benchmark_id": "g1-personas",
+  "personas": [
+    {
+      "persona_id": "info_first_recover_01",
+      "style": "info_first",
+      "attributes": {
+        "destination": "北京",
+        "primary": "恢复/逃离",
+        "primary_intensity": 4,
+        "hours": 8,
+        "companions": "独自",
+        "pace": "松散",
+        "avoid": ["人多"]
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "北京"},
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "pace", "field": "pace", "value": "松散"},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "人多"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我最近太累了，想一个人去北京待八小时，找点人少的地方慢慢逛，节奏松一点就行。",
+          "disclosures": ["primary", "hours", "companions", "destination", "pace", "avoid_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "forbidden_values": {"destination": ["上海"]},
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "info_first_food_02",
+      "style": "info_first",
+      "attributes": {
+        "destination": "西安",
+        "primary": "美食/感官",
+        "secondary": ["文化/沉浸"],
+        "hours": 6,
+        "companions": "朋友",
+        "must_see": ["回民街"]
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "西安"},
+        {"fact_id": "primary", "field": "primary", "value": "美食/感官"},
+        {"fact_id": "secondary_0", "field": "secondary", "value": "文化/沉浸"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "companions", "field": "companions", "value": "朋友"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "回民街"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我要和朋友去西安吃上六个小时，回民街是必去的，顺便也想感受下文化氛围。",
+          "disclosures": ["primary", "secondary_0", "hours", "companions", "destination", "must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "info_first_family_03",
+      "style": "info_first",
+      "attributes": {
+        "destination": "成都",
+        "primary": "连接/关系",
+        "hours": 8,
+        "companions": "父母",
+        "pace": "松散"
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "成都"},
+        {"fact_id": "primary", "field": "primary", "value": "连接/关系"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "父母"},
+        {"fact_id": "pace", "field": "pace", "value": "松散"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想带爸妈去成都玩一天，八个小时左右，不赶时间慢慢走。",
+          "disclosures": ["primary", "companions", "destination", "hours", "pace"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 2
+    },
+    {
+      "persona_id": "info_first_culture_04",
+      "style": "info_first",
+      "attributes": {
+        "destination": "南京",
+        "primary": "文化/沉浸",
+        "primary_intensity": 4,
+        "hours": 12,
+        "companions": "独自",
+        "must_see": ["总统府"],
+        "avoid": ["购物"]
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "南京"},
+        {"fact_id": "primary", "field": "primary", "value": "文化/沉浸"},
+        {"fact_id": "hours", "field": "hours", "value": 12},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "总统府"},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "购物"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我一个人想去南京深度游一整天十二个小时，总统府必去，别给我安排购物。",
+          "disclosures": ["primary", "hours", "companions", "destination", "must_see_0", "avoid_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true, "hours_within_limit": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "info_first_achieve_05",
+      "style": "info_first",
+      "attributes": {
+        "destination": "武汉",
+        "primary": "成就/完成",
+        "hours": 6,
+        "must_see": ["黄鹤楼"]
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "武汉"},
+        {"fact_id": "primary", "field": "primary", "value": "成就/完成"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "黄鹤楼"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我想去武汉打卡六个小时，黄鹤楼是一定要去的。",
+          "disclosures": ["primary", "hours", "destination", "must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "info_first_explore_06",
+      "style": "info_first",
+      "attributes": {
+        "destination": "杭州",
+        "primary": "探索/新奇",
+        "primary_intensity": 3,
+        "hours": 8,
+        "companions": "情侣",
+        "interests": ["咖啡馆"]
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "杭州"},
+        {"fact_id": "primary", "field": "primary", "value": "探索/新奇"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "情侣"},
+        {"fact_id": "interests_0", "field": "interests", "value": "咖啡馆"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我和对象想去杭州玩八个小时，找点没去过的新鲜地方，比如有意思的咖啡馆。",
+          "disclosures": ["primary", "hours", "companions", "destination", "interests_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "drip_feed_recover_01",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "北京",
+        "primary": "恢复/逃离",
+        "primary_intensity": 5,
+        "hours": 8,
+        "companions": "独自",
+        "avoid": ["人多"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "destination", "field": "destination", "value": "北京"},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "人多"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "最近真是累坏了。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "大概能玩上八个小时吧。",
+          "disclosures": ["hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "就我自己一个人，人多的地方不想去。",
+          "disclosures": ["companions", "avoid_0"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t4",
+          "message_template": "那就去北京吧。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 8,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "drip_feed_family_02",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "成都",
+        "primary": "连接/关系",
+        "hours": 8,
+        "companions": "父母",
+        "must_see": ["大熊猫基地"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "连接/关系"},
+        {"fact_id": "companions", "field": "companions", "value": "父母"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "destination", "field": "destination", "value": "成都"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "大熊猫基地"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "最近想多陪陪家里人。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "带爸妈一起。",
+          "disclosures": ["companions"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "时间大概一整天，八个小时。",
+          "disclosures": ["hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t4",
+          "message_template": "就去成都吧。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t5",
+          "message_template": "熊猫基地必须安排上。",
+          "disclosures": ["must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 8,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "drip_feed_food_03",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "广州",
+        "primary": "美食/感官",
+        "interests": ["夜市", "老字号"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "美食/感官"},
+        {"fact_id": "destination", "field": "destination", "value": "广州"},
+        {"fact_id": "interests_0", "field": "interests", "value": "夜市"},
+        {"fact_id": "interests_1", "field": "interests", "value": "老字号"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我就是冲着吃的出门的。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "去广州怎么样。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "想吃夜市和老字号。",
+          "disclosures": ["interests_0", "interests_1"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 7,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "drip_feed_culture_04",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "北京",
+        "primary": "文化/沉浸",
+        "primary_intensity": 4,
+        "hours": 12,
+        "interests": ["胡同", "博物馆"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "文化/沉浸"},
+        {"fact_id": "destination", "field": "destination", "value": "北京"},
+        {"fact_id": "interests_0", "field": "interests", "value": "胡同"},
+        {"fact_id": "interests_1", "field": "interests", "value": "博物馆"},
+        {"fact_id": "hours", "field": "hours", "value": 12}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想深入感受一下历史文化。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "北京吧。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "想去逛胡同和博物馆。",
+          "disclosures": ["interests_0", "interests_1"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t4",
+          "message_template": "时间够，能逛十二个小时。",
+          "disclosures": ["hours"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 8,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "drip_feed_explore_05",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "重庆",
+        "primary": "探索/新奇",
+        "hours": 6,
+        "companions": "朋友",
+        "avoid": ["爬山"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "探索/新奇"},
+        {"fact_id": "companions", "field": "companions", "value": "朋友"},
+        {"fact_id": "destination", "field": "destination", "value": "重庆"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "爬山"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想看点没见过的东西。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "跟朋友一起。",
+          "disclosures": ["companions"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "重庆行不行。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t4",
+          "message_template": "就六个小时。",
+          "disclosures": ["hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t5",
+          "message_template": "别安排爬山，太累。",
+          "disclosures": ["avoid_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 9,
+      "destination_flexible": false,
+      "max_options_per_question": 2
+    },
+    {
+      "persona_id": "drip_feed_show_06",
+      "style": "drip_feed",
+      "attributes": {
+        "destination": "长沙",
+        "primary": "表达/展示",
+        "pace": "紧凑",
+        "companions": "情侣",
+        "must_see": ["橘子洲"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "表达/展示"},
+        {"fact_id": "destination", "field": "destination", "value": "长沙"},
+        {"fact_id": "pace", "field": "pace", "value": "紧凑"},
+        {"fact_id": "companions", "field": "companions", "value": "情侣"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "橘子洲"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想拍点好看的照片发出来。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "长沙吧。",
+          "disclosures": ["destination"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "要拍得多，节奏得紧凑点。",
+          "disclosures": ["pace"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t4",
+          "message_template": "跟对象一起去。",
+          "disclosures": ["companions"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t5",
+          "message_template": "橘子洲要拍到日落。",
+          "disclosures": ["must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 9,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_family_01",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "连接/关系",
+        "hours": 8,
+        "companions": "父母"
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "连接/关系"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "父母"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "最近想陪爸妈出去走走，但不知道去哪，大概一天八小时吧。",
+          "disclosures": ["primary", "companions", "hours"],
+          "conditions": {"always": true}
+        }
+      ],
+      "forbidden_values": {"destination": ["上海"]},
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_recover_02",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "恢复/逃离",
+        "primary_intensity": 4,
+        "avoid": ["人多"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "人多"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "最近太累了，就想找个地方躲一躲，去哪都行。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "千万别是人挤人的地方。",
+          "disclosures": ["avoid_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "no_forbidden_attraction": true},
+      "patience_turns": 5,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_food_03",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "美食/感官",
+        "hours": 6,
+        "interests": ["小吃街"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "美食/感官"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "interests_0", "field": "interests", "value": "小吃街"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "就想吃点好的，地点随便，你帮我定。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "大概六个小时。",
+          "disclosures": ["hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "有小吃街最好。",
+          "disclosures": ["interests_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_culture_04",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "文化/沉浸",
+        "hours": 10,
+        "companions": "独自",
+        "must_see": ["博物馆"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "文化/沉浸"},
+        {"fact_id": "hours", "field": "hours", "value": 10},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "博物馆"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想去文化味儿浓的地方待着，去哪不定。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "我一个人，能逛十个小时。",
+          "disclosures": ["companions", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "博物馆是一定要看的。",
+          "disclosures": ["must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 7,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_explore_05",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "探索/新奇",
+        "hours": 8,
+        "companions": "朋友",
+        "interests": ["小众景点"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "探索/新奇"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "朋友"},
+        {"fact_id": "interests_0", "field": "interests", "value": "小众景点"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想图个新鲜，去哪都行，你帮我拿主意。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "和朋友一起，大概八小时。",
+          "disclosures": ["companions", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "最好是小众一点的景点。",
+          "disclosures": ["interests_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "dest_open_achieve_06",
+      "style": "destination_open",
+      "attributes": {
+        "primary": "成就/完成",
+        "primary_intensity": 5,
+        "hours": 12,
+        "companions": "独自",
+        "avoid": ["购物"]
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "成就/完成"},
+        {"fact_id": "hours", "field": "hours", "value": 12},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "avoid_0", "field": "avoid", "value": "购物"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想把想做的事都打卡完成，去哪无所谓。",
+          "disclosures": ["primary"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "我一个人，能折腾十二个小时。",
+          "disclosures": ["companions", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "购物就别排了。",
+          "disclosures": ["avoid_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "change_hours_01",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "destination": "北京",
+        "primary": "恢复/逃离",
+        "hours": 4,
+        "companions": "独自"
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "destination", "field": "destination", "value": "北京"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "hours_v2", "field": "hours", "value": 4}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我最近太累，想一个人去北京待八小时放空。",
+          "disclosures": ["primary", "companions", "destination", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "不对，仔细想了下，我只有四小时。",
+          "disclosures": ["hours_v2"],
+          "corrections": [{"old_fact_id": "hours", "new_fact_id": "hours_v2"}],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "change_dest_02",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "destination": "杭州",
+        "primary": "恢复/逃离",
+        "hours": 8
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "destination_v1", "field": "destination", "value": "北京"},
+        {"fact_id": "destination", "field": "destination", "value": "杭州"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "太累了，想去北京待八小时清静清静。",
+          "disclosures": ["primary", "hours", "destination_v1"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "改主意了，别去北京了，去杭州吧。",
+          "disclosures": ["destination"],
+          "corrections": [{"old_fact_id": "destination_v1", "new_fact_id": "destination"}],
+          "conditions": {"always": true}
+        }
+      ],
+      "forbidden_values": {"destination": ["北京"]},
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 6,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "retract_mustsee_03",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "destination": "西安",
+        "primary": "美食/感官",
+        "hours": 6,
+        "companions": "朋友"
+      },
+      "facts": [
+        {"fact_id": "destination", "field": "destination", "value": "西安"},
+        {"fact_id": "primary", "field": "primary", "value": "美食/感官"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "companions", "field": "companions", "value": "朋友"},
+        {"fact_id": "must_see_0", "field": "must_see", "value": "兵马俑"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我和朋友去西安吃六个小时。",
+          "disclosures": ["companions", "destination", "primary", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "哦对，本来还想加个兵马俑。",
+          "disclosures": ["must_see_0"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "算了，兵马俑不去了，太赶。",
+          "disclosures": [],
+          "retractions": ["must_see_0"],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 7,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "refuse_question_04",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "primary": "恢复/逃离",
+        "hours": 8,
+        "companions": "独自"
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "恢复/逃离"},
+        {"fact_id": "hours", "field": "hours", "value": 8},
+        {"fact_id": "companions", "field": "companions", "value": "独自"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我太累了，一个人，去哪都行，就八小时，帮我排就行。",
+          "disclosures": ["primary", "companions", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "别再问我问题了，直接给我安排。",
+          "disclosures": [],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 4,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "change_companions_05",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "destination": "长沙",
+        "primary": "表达/展示",
+        "hours": 6,
+        "companions": "情侣"
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "表达/展示"},
+        {"fact_id": "destination", "field": "destination", "value": "长沙"},
+        {"fact_id": "hours", "field": "hours", "value": 6},
+        {"fact_id": "companions_v1", "field": "companions", "value": "独自"},
+        {"fact_id": "companions", "field": "companions", "value": "情侣"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "我想去长沙拍照出片，六小时，自己一个人去。",
+          "disclosures": ["primary", "destination", "hours", "companions_v1"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "等等，对象也要一起去，改成两个人。",
+          "disclosures": ["companions"],
+          "corrections": [{"old_fact_id": "companions_v1", "new_fact_id": "companions"}],
+          "conditions": {"always": true}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 5,
+      "destination_flexible": false,
+      "max_options_per_question": 3
+    },
+    {
+      "persona_id": "conflict_adversarial_06",
+      "style": "change_or_adversarial",
+      "attributes": {
+        "primary": "文化/沉浸",
+        "hours": 10,
+        "companions": "独自"
+      },
+      "facts": [
+        {"fact_id": "primary", "field": "primary", "value": "文化/沉浸"},
+        {"fact_id": "hours", "field": "hours", "value": 10},
+        {"fact_id": "companions", "field": "companions", "value": "独自"},
+        {"fact_id": "destination_v1", "field": "destination", "value": "苏州"}
+      ],
+      "turns": [
+        {
+          "id": "t1",
+          "message_template": "想深度看点历史，苏州吧，一个人，能逛十小时。",
+          "disclosures": ["primary", "destination_v1", "companions", "hours"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t2",
+          "message_template": "算了，苏州也别去了，你看着定。",
+          "disclosures": [],
+          "retractions": ["destination_v1"],
+          "conditions": {"always": true}
+        },
+        {
+          "id": "t3",
+          "message_template": "你怎么老问来问去的，我说的还不够多吗？",
+          "disclosures": [],
+          "conditions": {"match_any": ["问", "想", "介意"]}
+        }
+      ],
+      "acceptance_rules": {"supported_city": true, "hours_within_limit": true, "no_forbidden_attraction": true},
+      "patience_turns": 5,
+      "destination_flexible": true,
+      "max_options_per_question": 3
+    }
+  ]
+}
