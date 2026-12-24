@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Where to Travel — 先搞清楚为什么去</title>
 <link rel="stylesheet" href="/static/style.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/known-info.css?v={{ ASSET_V }}">
 </head>
 <body>
 
@@ -45,6 +46,15 @@
 
   <!-- 右栏：画像 + 行程 -->
   <aside class="side-pane">
+    <div class="side-block known-info-block">
+      <h3>已获知信息清单</h3>
+      <div id="known-info-summary" class="ki-summary"></div>
+      <div id="known-info" class="known-info">
+        <div class="empty">还没开始聊</div>
+      </div>
+      <div id="known-info-error" class="ki-error hidden" role="alert"></div>
+    </div>
+
     <div class="side-block">
       <h3>我了解到的</h3>
       <div id="profile" class="profile">
@@ -99,6 +109,8 @@
   <div id="history-list" class="history-list"></div>
 </div>
 
+<script src="/static/known-info.js?v={{ ASSET_V }}"></script>
+{% if request.query_params.get('mock') == '1' %}<script src="/static/known-info-mock.js?v={{ ASSET_V }}"></script>{% endif %}
 <script src="/static/app.js?v={{ ASSET_V }}"></script>
 </body>
 </html>

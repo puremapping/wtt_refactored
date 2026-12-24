@@ -1704,6 +1704,106 @@
           }
         }
       }
+    },
+    "/api/session/{sid}/known-info": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Get Known Info",
+        "description": "当前会话的「已获知信息清单」（只读）。\n\n响应 = KnownInfoView：``{empty, ready, turn, groups[], missing[]}``。\n`groups[]` 仅含当前有值的公开画像字段（scalar/list 分组 + 中文 label）；\n`missing[]` 是字段级缺口（primary/destination/hours/companions），\n与 004 引导的字段条件一致。\n\n⚠️ 不含 messages / 内部字段 / 策略决策 / 密钥。\n⚠️ 归属不符与不存在统一返回 404（不区分，防探测）。",
+        "operationId": "get_known_info_api_session__sid__known_info_get",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/{sid}/corrections": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Post Corrections",
+        "description": "纠正/撤回当前会话画像（确定性、零额外 LLM）。\n\n请求：``{\"session_id\": \"ses_xxx\", \"corrections\": [CorrectionOp, ...]}``。\n`session_id` 以路径为准（body 内同名字段仅作一致性校验）；\n`user_id` / 匿名态绝不采信客户端传入，由服务端从 cookie 解析。\n\n响应（200 · CorrectionResult）：``ok/session_id/profile/summary/ready/\nturn/known_info/applied``；不追加聊天消息、不产生 tool_calls、不生成行程。\n错误：400/422 校验失败（整批不写、逐项可读 detail）、429 限流、\n404 归属不符或会话不存在（二者统一，防探测）。",
+        "operationId": "post_corrections_api_session__sid__corrections_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

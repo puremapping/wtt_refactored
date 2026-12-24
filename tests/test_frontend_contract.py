@@ -10,6 +10,7 @@
   3. pages.py / main.py 不再硬编码 web/dist
 """
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -79,3 +80,91 @@ def test_no_hardcoded_dist_path():
         src = (ROOT / rel).read_text(encoding="utf-8")
         assert '"web" / "dist"' not in src, f"{rel} 不应硬编码 web/dist，请用 FRONTEND_DIST"
         assert "FRONTEND_DIST" in src, f"{rel} 应引用 FRONTEND_DIST"
+
+
+# ── 005 已获知信息清单前端契约（additive） ──
+
+def test_chat_template_wires_known_info_assets_with_asset_v():
+    """对话页用 ASSET_V 挂清单资源，mock 脚本仅在 ?mock=1 时加载"""
+    src = (ROOT / "app" / "templates" / "chat.html").read_text(encoding="utf-8")
+    assert 'id="known-info"' in src
+    assert 'id="known-info-error"' in src
+    assert "/static/known-info.js?v={{ ASSET_V }}" in src
+    assert "/static/known-info.css?v={{ ASSET_V }}" in src
+    assert "/static/known-info-mock.js?v={{ ASSET_V }}" in src
+    assert "{% if request.query_params.get('mock') == '1' %}<script src=\"/static/known-info-mock.js?v={{ ASSET_V }}\"></script>{% endif %}" in src
+
+
+def test_known_info_static_assets_follow_frozen_contract():
+    """静态模块只读 frozen K2/K3/K4 形状，不内嵌 mock 数据、不渲染模型 HTML"""
+    js = (ROOT / "app" / "static" / "known-info.js").read_text(encoding="utf-8")
+    css = (ROOT / "app" / "static" / "known-info.css").read_text(encoding="utf-8")
+    assert "/api/session/{session_id}/corrections" in js
+    assert "/api/session/{session_id}/known-info" in js
+    for op in ("replace", "add", "remove_value", "clear"):
+        assert op in js
+    for key in ("groups", "missing", "empty", "ready", "turn", "list_field", "blocking_ready"):
+        assert key in js
+    for code in (400, 422, 403, 404, 429):
+        assert str(code) in js
+    assert ".ki-cell" in css and ".ki-draft" in css
+    # mock 数据与生产默认展示隔离
+    assert "大熊猫基地" not in js
+    assert "ses_mock" not in js
+    assert "KnownInfoFetch" in (ROOT / "app" / "static" / "known-info-mock.js").read_text(encoding="utf-8")
+
+
+def test_seven_entry_html_names_and_assets_unchanged():
+    """7 个入口 HTML 文件名与 assets/ 目录契约保持不变"""
+    entries = {
+        "index.html", "chat.html", "me.html", "login.html",
+        "console.html", "console-denied.html", "admin.html",
+    }
+    assert {p.name for p in (ROOT / "web").glob("*.html")} == entries
+    assert (ROOT / "app" / "templates" / "chat.html").is_file()
+    if (ROOT / "web" / "dist").is_dir():
+        assert (ROOT / "web" / "dist" / "assets").is_dir()
+
+
+# ── FE-2：Vite 对话页清单接入（additive） ──
+
+def test_vite_chat_entry_wires_known_info_panel():
+    """Vite 路径的 chat.html 含清单容器与模块引用，且生产默认不加载 mock"""
+    src = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
+    assert 'id="known-info"' in src
+    assert 'id="known-info-error"' in src
+    assert 'class="side-block known-info-block"' in src
+    assert "/src/known-info.css" in src
+    assert '/src/known-info.js' in src
+    assert "known-info-mock" not in src
+
+
+def test_vite_known_info_module_uses_frozen_endpoints():
+    """Vite 模块按 K2/K4 真实端点与字段形状实现，mock 仅动态按需加载"""
+    js = (ROOT / "web" / "src" / "known-info.js").read_text(encoding="utf-8")
+    assert "/api/session/{session_id}/corrections" in js
+    assert "/api/session/{session_id}/known-info" in js
+    assert "import('./known-info-mock.js')" in js
+    assert "get('mock') === '1'" in js
+    assert "大熊猫基地" not in js
+    app_js = (ROOT / "web" / "src" / "app.js").read_text(encoding="utf-8")
+    assert "from './known-info.js'" in app_js
+    assert "refreshFromChat(d)" in app_js
+    assert "panel.reset()" in app_js
+
+
+def test_built_dist_chat_contains_known_info_and_contract_endpoints():
+    """pnpm build 产物 /chat 含清单容器、模块引用及 K2/K4 端点"""
+    dist = ROOT / "web" / "dist"
+    if not (dist / "chat.html").is_file():
+        pytest.skip("未构建前端")
+    html = (dist / "chat.html").read_text(encoding="utf-8")
+    assert 'id="known-info"' in html
+    assert 'id="known-info-error"' in html
+    assert "known-info" in html
+    scripts = " ".join(re.findall(r'<script[^>]+src="([^"]+)"', html))
+    assert "assets/" in scripts
+    bundles = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in (dist / "assets").glob("*.js"))
+    assert "/api/session/" in bundles and "/corrections" in bundles and "/known-info" in bundles
+
+

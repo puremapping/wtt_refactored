@@ -23,6 +23,7 @@ from app.routers import (
     me,
     pages,
     posts,
+    session_profile,
 )
 from app.services import conversation as convo_svc
 
@@ -61,5 +62,5 @@ if (FRONTEND_DIST / "assets").is_dir():
 
 for r in (pages.router, auth.router, chat.router, itinerary.router,
           history.router, analytics.router, posts.router, me.router,
-          agents.router):
+          agents.router, session_profile.router):
     app.include_router(r)

@@ -52,12 +52,15 @@ from app.services.conversation.store import (
     _anon_get,
     _anon_put,
     load_session,
+    load_session_for_actor,
     save_session,
 )
+from app.services.conversation.known_info import build_known_info_view
 from app.services.conversation.orchestrator import chat
 
 __all__ = [
     "Conversation", "chat", "load_session", "save_session",
+    "load_session_for_actor", "build_known_info_view",
     "profile_summary", "public_profile",
     "MOTIVATIONS", "PROFILE_FIELDS", "LIST_FIELDS",
     "REPLY_PROMPT", "EXTRACT_PROMPT", "ANON_TTL",

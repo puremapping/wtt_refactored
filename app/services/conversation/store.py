@@ -76,6 +76,38 @@ def save_session(conv: Conversation, user_id: str = None):
              "{}"))
 
 
+def load_session_for_actor(session_id: str, user=None) -> Optional[Conversation]:
+    """归属感知加载会话（005 · data-model §4 / contracts K5 / research R4）
+
+    这是**新增**的归属边界能力；既有 `load_session`/`save_session`/`_anon_*`
+    语义一律不变（additive）：
+
+      - `user` 为 None（匿名）→ 只走进程内存 TTL 会话（`_ANON_SESSIONS` +
+        `ANON_TTL`），**绝不触库**；内存未命中或已过期 → None。
+      - `user` 带 `id`（登录）→ 走既有 `user_id` 作用域的库查询
+        （`WHERE id=? AND user_id=?`），归属不符/不存在 → None。
+      - 解析不出 `user["id"]` → None（不猜、不裸奔）。
+
+    返回 None 表示「不存在或不属于你」，调用方统一转 403/404，
+    不区分两者以防探测（SC-003：跨用户读/写成功次数 = 0）。
+    """
+    if not user:
+        # ── 匿名：进程内存 TTL，不触库 ──
+        with _ANON_LOCK:
+            item = _ANON_SESSIONS.get(session_id)
+            if not item:
+                return None
+            _, ts = item
+            if time.time() - ts > ANON_TTL:
+                return None
+        return _anon_get(session_id)
+
+    uid = user.get("id") if hasattr(user, "get") else None
+    if not uid:
+        return None
+    return load_session(session_id, user_id=uid)
+
+
 def load_session(session_id: str, user_id: str = None) -> Optional[Conversation]:
     """载入会话
 
