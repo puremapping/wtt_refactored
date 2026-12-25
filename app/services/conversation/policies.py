@@ -66,6 +66,16 @@ def _is_generate_intent(user_text: str) -> bool:
         return True
     if re.search(r"(一天|两天|半天|一日|两日).{0,4}(行程|路线|路线图)", t):
         return True
+    # 「排行程 / 排下行程 / 排行程单」类口语指令（R2 真实 GLM：
+    # 「别问了，直接给我排行程吧」未命中上面白名单）。
+    # 仍不放宽成裸「排」（防「排队/排练」误触），且只认明确指令语境，
+    # 排除一般疑问句（「你在排行程吗」「你想让我排行程吗」）。
+    if re.search(r"排\s*[个下]?\s*行程单?", t) and not re.search(
+        r"(吗|嘛|呢)\s*[。.!！~～\s]*$|[？?]\s*$"
+        r"|(你在|想让我|要不要|是不是|能不能|可不可以|会不会|用不用|需不需要|是否)",
+        t,
+    ):
+        return True
     return False
 
 
