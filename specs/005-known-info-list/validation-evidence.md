@@ -222,4 +222,58 @@
 - **写域**：仅 `app/services/conversation/prompts.py`、新增 `tests/test_extract_prompt_authority.py`、`specs/005-known-info-list/validation-evidence.md` 本节及 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/` 临时产物；未改 `_merge_profile`、B2 守卫、004 guidance/simulation/gate、`wtt_core/**`、`app/routers/chat.py`/`me.py`、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js` 既有断言；未 commit/push、未派生代理、未 `git add -A`。
 - **局限**：仅 **1 个匿名会话、1 组首轮文本、6 次真实模型调用（含 1 组变体）**的有限冒烟，**≠ 全量真实模型评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**；prompt 本身不能提供确定性保证，旧值不复活与 `origin` 防幻觉的确定性来自 B2 服务端守卫。
 
+---
+
+## 10. 真 LLM 多场景加量回归（R1）
+
+- **任务书与批准**：用户 2026-12-25「批准串行」（R1→R2）；依据 `specs/005-known-info-list/dispatches/REAL-GLM-EXPAND-R1.md`。基线 `40f4d4f`（B1–B4 修复后）；执行日期 2026-12-25。目的：把真实 GLM 验证从「1 会话 6 次调用」扩展到 **10 剧本 × 2 轮**，检验 B1 墓碑 + B2 确定性守卫 + B3 权威 prompt + B4 字段隔离在真实 `glm-4-flash` 多场景下的稳定性；**任何差异如实记录，未改产品代码/守卫/阈值/既有测试**。
+- **凭证**：已使用共享凭证（来自 `D:\fs\workspace\projects\wtt_refactored\.env`），**仅进程内注入** `GLM_API_KEY` / `SECRET_KEY` / `GLM_MODEL`（`app/core/config.py` import 时要求 `SECRET_KEY`）；未复制到本项目根、未写入脚本/日志/报告/响应/回报明文。
+- **隔离**：`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 均指向 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/isolated.db`；`sqlite3.connect` 路径守卫记录全部连接仅指向该隔离库或 `:memory:`；`data/wtt.db` 运行前后均 **ABSENT**；匿名 `TestClient` 会话，不触真实用户数据。
+
+### 10.1 调用统计与验证命令
+
+| # | 命令 | 退出码 | 结果 |
+|---|---|---|---|
+| 0 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/real_glm_r1.py --dry-run` | 0 | 逻辑预演（`FakeLLM`，**0 次真实调用**，0.102s）；10 剧本 257 项检查：255 PASS / 0 FAIL / 2 DIFF（2 项 DIFF 已预警 S04/S10 守卫行为） |
+| 1 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/real_glm_r1.py` | 0 | **41 次真实调用**，**91.006s**；10 剧本 260 项检查：**258 PASS / 0 FAIL / 2 DIFF**；逐剧本 **8 PASS / 0 FAIL / 2 DIFF** |
+| 2 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/secret_scan.py` | 0 | `leak_hits=[]`、`LEAK_FREE=True`（见 §10.5） |
+
+- **模型与上限**：`glm-4-flash` **41/41 次**（禁用 `glm-4.7`，无 fallback）；脚本硬上限 `MAX_CALLS=60`、总耗时上限 `DEADLINE_S=600`、**失败即停**、单次重试上限 1（**实际 0 失败 / 0 重试**，调用记录 `error=null` 41/41）。S08 轮 2 共 3 次调用（抽取 1 + 带 tools 回复 1 + 服务端去掉 tools 后的文字补救回复 1，属既有 `orchestrator.py` 编排，非失败重试）。
+- **链路覆盖**：每剧本均为「轮 1 `POST /api/chat`（2 次调用）→ `GET /api/session/{sid}/known-info` → `POST /api/session/{sid}/corrections` → 纠正后 `GET known-info` → 轮 2 `POST /api/chat`（2 次调用，S08 为 3 次）→ 最终 `GET known-info`」；总调用 41 = 10×4 + 1。
+
+### 10.2 逐剧本 PASS/FAIL/DIFF 汇总
+
+每个剧本均逐项核对：HTTP 状态、`/api/chat` 9 字段不变且无 `known_info`、`KnownInfoView` 5 字段、`CorrectionResult` 8 字段、`applied` 全 ok、GET/corrections 零 LLM、匿名纠正不追加 `messages`/`tool_calls`/不增 `turn`/不触库、旧值（含派生 `profile["summary"]`）不在 `profile`/`known_info`/顶层 `summary`、公开面无 `_void`/`_turns`、`origin` 规则、纠正后新值与轮 2 后新值生效。
+
+| 剧本 | 场景 | 真实调用 | 结果 | 关键实测要点 |
+|---|---|---|---|---|
+| S01 | `replace` 改城市 + 改同伴 | 4 | **PASS**（25/25） | 西安→成都、父母→朋友；轮 2「继续聊聊」后三表面与 `known_info` 无 西安/父母，新值保持 |
+| S02 | `remove_value` 多值列表单删 | 4 | **PASS**（25/25） | 首轮 `must_see=[故宫,天坛,颐和园]`；删「天坛」后 `[故宫,颐和园]`，轮 2 无复活 |
+| S03 | `clear` 清时长 | 4 | **PASS**（25/25） | 首轮 `hours=8` + `primary=恢复/逃离(4/5)`；clear 后 `hours` 不存在、顶层摘要无「8 小时」，轮 2 未复活 |
+| S04 | 改主意肯定解禁 + 合法「从…出发」 | 4 | **DIFF**（24 PASS / 1 DIFF / 0 FAIL） | 合法 `origin=天津` 正确写入并保留；但轮 2「还是改去西安吧，从天津出发」后 `destination` 仍为 `成都`，未解禁旧值 `西安`（详见 §10.3 #1） |
+| S05 | 否定语境不解禁 | 4 | **PASS**（27/27） | 轮 2「不去西安了，也不是父母一起去了，不去兵马俑了」：西安/父母/兵马俑/8 小时均未复活，新值 成都/朋友 保持 |
+| S06 | 无证据 `origin` 拦截 | 4 | **PASS**（23/23） | 轮 2 仅提及天津小吃、无出发地证据；`origin` 未写入画像/`known_info`/顶层摘要；离线守卫核对 `guard_filtered_profile(...,{"origin":"天津"}, ...)={}` |
+| S07 | 合法「从天津出发」写入 `origin` | 4 | **PASS**（26/26） | 首轮 `origin=天津` 写入；纠正 `hours 6→5` 后保留；轮 2「还是从天津出发，改去上海玩吧」→ `origin=天津, destination=上海` |
+| S08 | 同轮「改去 X 吧，8小时改成6小时」字段隔离 | 5 | **PASS**（25/25） | 纠正 `destination 西安→成都` + `hours clear` 后，轮 2 解禁文本 `西安` 且写入数值 `hours=6`，旧值「8 小时」在三表面全清；字段隔离生效 |
+| S09 | 多值列表单删 + 列表整体替换 | 4 | **PASS**（25/25） | `must_see` 单删「天坛」保留 故宫/颐和园；`interests` 整体替换为 `[咖啡馆,博物馆]`；天坛/古建筑无复活 |
+| S10 | 清同伴 + 清时长 + 删必去后重给新值 | 4 | **DIFF**（24 PASS / 1 DIFF / 0 FAIL） | 清后旧值 8 小时/兵马俑 全清、轮 2 `hours=5` 生效；但轮 2「改成和朋友一起去，玩5小时」后 `companions` 未生效（详见 §10.3 #2） |
+
+### 10.3 真实差异（DIFF）如实记录 —— 未放宽守卫、未改代码
+
+1. **S04 改主意未解禁（VALUE DIFF）**：轮 2 真实输入「还是改去西安吧，从天津出发」，真实模型意图明确改回西安；当前 B4 守卫 `_affirmative_remention("西安", "还是改去西安吧，从天津出发", "destination") == False`（离线复核 `diff_analysis.json`），导致 `destination` 仍为 `成都`；同时 `origin=天津` 正确通过 `_origin_supported`。根因观察：`_revoke_scopes("从天津出发")` 在该后分句无撤回标记时返回空集，而 `_is_past_or_revoked` 将空集按「整轮撤回」处理，连带拦下前一分句的肯定重提。与 §9.3 中 B3 时点「明确改主意解禁 `西安`」的实测表现不同（B4 引入后行为变化）；**按任务书不放宽 B2/B4 守卫**，另开任务书评估。
+2. **S10 新同伴未生效（VALUE DIFF）**：首轮真实抽取 `turn1_profile={"destination":"西安","hours":8,"must_see":["兵马俑"]}`，**未输出 `companions=父母`**（真实模型输出波动，同 §8/§9 曾出现未输出 `primary`/`secondary`/`summary`），因此 `companions clear` 无旧值可清；轮 2「改成和朋友一起去，玩5小时」后 `companions` 仍未进入画像。离线复核 `_affirmative_remention("朋友", "改成和朋友一起去，玩5小时", "companions") == False`（同样受 #1 的空集过度撤回影响）。**未改 `prompts.py`/守卫迎合模型**。
+3. **其余硬判据全部 PASS（0 FAIL）**：全部 10 剧本的 HTTP 状态、字段契约、纠正当刻旧值清理、零 LLM 端点、零库访问、调用上限与模型名、总耗时上限、DB 隔离均通过；`origin` 无证据拦截（S06）与合法写入（S04/S07）正确；S08 同轮字段隔离正确。
+
+### 10.4 临时脚本与证据路径
+
+- 临时根目录（真实 `C:/` 绝对路径）：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/`
+  - 脚本：`real_glm_r1.py`（主回归，含 `--dry-run` 逻辑预演）、`secret_scan.py`（密钥明文只读扫描）。
+  - 证据：`real_glm_r1_report.json`、`real_glm_r1.log`、`real_glm_r1.console.txt`、`dry_run_report.json`、`dry_run.log`、`dry_run.console.txt`、`r1_digest.txt`、`diff_analysis.json`、`s08_calls.txt`、`secret_scan.json`、`secret_scan.txt`、`git_status.output.txt`、`db_before.txt`、`db_after.txt`、`isolated.db`。
+
+### 10.5 密钥扫描、工作区状态与局限
+
+- **密钥明文扫描**：`secret_scan.py` 对临时目录全部脚本/日志/报告/隔离库及 `validation-evidence.md`、`correction_guard.py`、`prompts.py` 逐项比对共享凭证各密钥值及赋值形态，结果 **`leak_hits=[]`、`LEAK_FREE=True`**，扫描器不打印凭证值；`git status --porcelain -uall` 不含 `.env`，仓库内仅本节为 R1 新增；`data/wtt.db` 前后 **ABSENT**。
+- **局限**：本次为 **10 个匿名会话、20 轮对话、41 次真实 `glm-4-flash` 调用**的多场景有限样本，**≠ 全量真实模型效果评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**（本次仅补充真实模型边界证据并暴露 B4 守卫在「肯定重提 + 无撤回标记后续分句」组合下的过度撤回行为）。未改产品代码、既有测试、OpenAPI/前端 baseline、004/005 既有文件与既有断言；未 commit/push、未派生代理、未 `git add -A`、未写 `.env` 到仓库。
+
+
 
