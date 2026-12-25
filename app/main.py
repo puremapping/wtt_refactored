@@ -18,6 +18,7 @@ from app.routers import (
     analytics,
     auth,
     chat,
+    evidence,
     history,
     itinerary,
     me,
@@ -62,5 +63,5 @@ if (FRONTEND_DIST / "assets").is_dir():
 
 for r in (pages.router, auth.router, chat.router, itinerary.router,
           history.router, analytics.router, posts.router, me.router,
-          agents.router, session_profile.router):
+          agents.router, session_profile.router, evidence.router):
     app.include_router(r)

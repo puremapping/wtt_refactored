@@ -188,6 +188,28 @@ CREATE TABLE IF NOT EXISTS post_search_hits (
     keyword    TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- 来源证据：按 (名称, 城市) 归属景点，同一景点同一维度可挂多源证据（UNIQUE 左前缀覆盖查询，无需额外索引）
+CREATE TABLE IF NOT EXISTS evidence_records (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    city          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    dimension     TEXT NOT NULL,
+    evidence_type TEXT NOT NULL,
+    value         TEXT NOT NULL,
+    summary       TEXT NOT NULL,
+    source_kind   TEXT NOT NULL,
+    source_name   TEXT NOT NULL,
+    source_url    TEXT NOT NULL DEFAULT '',
+    source_ref    TEXT NOT NULL DEFAULT '',
+    evidence_time TEXT NOT NULL,
+    time_basis    TEXT NOT NULL,
+    credibility   TEXT NOT NULL,
+    is_demo       INTEGER NOT NULL DEFAULT 0,   -- SQLite 0/1，服务读出转 bool
+    created_at    TEXT NOT NULL,               -- 首次入库时间（ISO，系统生成）
+    updated_at    TEXT NOT NULL,               -- 最近更新/写入时间（ISO，系统生成）
+    UNIQUE (city, name, dimension, source_name, source_url, source_ref)
+);
 """
 
 # 索引依赖 sessions.user_id，必须等 _migrate 补列之后再建

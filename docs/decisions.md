@@ -111,3 +111,17 @@
 - 在线管理 HTTP 端点：新增 `POST /api/admin/city-packs/import` 之类的在线导入接口——导入是低频离线运维动作，在线化会带来 `ADMIN_TOKEN` 鉴权、限流、越权测试面与 OpenAPI baseline 变更，收益不抵成本。
 - 宽松城市名「市」后缀归一：校验/导入时自动把「成都市」去「市」或模糊匹配——属于隐式魔法，会掩盖真实城市错配；改由数据包制作者在生成时显式规范 `city` 与 `manifest.city`，行级不一致直接报 `city_mismatch`。
 - 区名歧义保持首命中：`resolve_city` 区名分支继续返回景区数排序后第一个命中城市——多城同名区（如两城都有「朝阳区」）会串到别的城市；改为唯一城市才返回、多城歧义返回 `None`，由用户显式给出城市名。
+
+---
+
+## D-011 多源证据采用编码值判一致、只读查询与侧栏展示
+
+**决策**：多源证据（G2 #2）以受控编码 `value`（按 5 个 `dimension` 限定值域）判定一致/冲突、自由文本 `summary` 仅作展示；客观块与主观块分开计算子状态（`conflicting` 与 `divergent_opinion` 分开），主状态按「双空 `empty` → 客观 `conflicting` → 客观非空取其状态 → 否则取主观状态」4 步优先级汇总，来源数按 `source_name` 去重，`citations` 全量保留且不设 `winner`/`merged_value`。证据落单表 `evidence_records`（17 列，唯一键 `(city,name,dimension,source_name,source_url,source_ref)`），只走离线 JSON + CLI（`--check-only`）经 `SAVEPOINT evidence_batch` 单事务 upsert，不写 `attractions`、不调 `cities.invalidate()`；查询只新增只读 `GET /api/evidence`（OpenAPI baseline 仅 additive 加这一条），对话页侧栏用独立自挂载的 `source-evidence-panel` 面板展示，模型喂料在 `BuiltinAgent._facts_block` 末尾拼接 `build_prompt_evidence_text`（无证据时字节不变）。规范全文见 `docs/design/DESIGN-source-evidence.md`。
+
+**为什么**：自由文本判等会把「免费」「免门票」误判为冲突，而用 LLM 判语义又破坏确定性与离线零模型边界；受控编码值使交叉验证 100% 可单测、结果可复算。主客观混判会把「门票一致但体验差评」误报成事实冲突，拆子块 + 固定优先级既保住客观冲突优先级又不丢主观分歧。证据导入是低频数据治理动作，离线单表 SAVEPOINT 导入零鉴权/CSRF 负担、不污染官方景区表与城市边界；只读 GET + 独立侧栏面板不碰 `/api/chat` 9 字段、`app.js` 与 7 入口契约，`_facts_block` 空证据字节不变保护既有 facts 断言与 prompt 基线。
+
+**被否**：
+- 自由文本判冲突：直接拿 `summary` 中文文本或 LLM 语义判等判冲突——同义表述被误判为冲突、结果不可复算、引入 LLM 调用与离线测试不确定性。
+- 改 `/api/chat` 塞证据字段：在 `/api/chat` 响应里加 `evidence` 字段——破坏 004/005 冻结的 `/api/chat` 契约与 OpenAPI baseline，迫使改 `routers/chat.py` 与 `app.js` 主循环，回归面大。
+- 在线 HTTP 导入写端点：新增 `POST /api/evidence/import` 等在线导入接口——低频治理动作却要承担写鉴权、限流、CSRF 与演示数据被在线灌库的安全风险，收益不抵成本。
+- 主客观混判冲突：把客观证据与主观评价放进同一池子判冲突、或只返回一个合并 `winner` 值——会把「票价客观一致、体验主观分歧」误标为事实冲突，或把客观冲突静默二选一、抹掉冲突方来源。

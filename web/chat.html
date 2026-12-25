@@ -6,6 +6,7 @@
 <title>Where to Travel — 先搞清楚为什么去</title>
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/known-info.css">
+<link rel="stylesheet" href="/src/evidence.css">
 </head>
 <body class="planner">
 
@@ -60,6 +61,13 @@
         <div class="empty">还没开始聊</div>
       </div>
       <div id="known-info-error" class="ki-error hidden" role="alert"></div>
+    </div>
+
+    <div class="side-block evidence-block">
+      <h3>来源与交叉验证</h3>
+      <div id="source-evidence-panel" class="source-evidence-panel">
+        <div class="empty">暂无来源记录</div>
+      </div>
     </div>
 
     <div class="side-block">
@@ -117,6 +125,7 @@
 </div>
 
 <script type="module" src="/src/known-info.js"></script>
+<script type="module" src="/src/evidence.js"></script>
 <script type="module" src="/src/app.js"></script>
 </body>
 </html>

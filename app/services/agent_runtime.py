@@ -184,9 +184,17 @@ class BuiltinAgent(RegionAgent):
         try:
             from app.services.agent_facts import fetch_facts, format_facts
             facts = fetch_facts(self.region, question)
-            return format_facts(facts)
+            base = format_facts(facts)
         except Exception:
             return ""
+        try:
+            from app.services import evidence as ev_mod
+            ev = ev_mod.build_prompt_evidence_text(self.region)
+        except Exception:
+            ev = ""
+        if base and ev:
+            return base + "\n\n" + ev
+        return ev or base
 
 
 # ──────────────────────────────────────────────────────────────

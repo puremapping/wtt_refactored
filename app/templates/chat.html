@@ -6,6 +6,7 @@
 <title>Where to Travel — 先搞清楚为什么去</title>
 <link rel="stylesheet" href="/static/style.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/known-info.css?v={{ ASSET_V }}">
+<link rel="stylesheet" href="/static/evidence.css?v={{ ASSET_V }}">
 </head>
 <body>
 
@@ -53,6 +54,13 @@
         <div class="empty">还没开始聊</div>
       </div>
       <div id="known-info-error" class="ki-error hidden" role="alert"></div>
+    </div>
+
+    <div class="side-block evidence-block">
+      <h3>来源与交叉验证</h3>
+      <div id="source-evidence-panel" class="source-evidence-panel">
+        <div class="empty">暂无来源记录</div>
+      </div>
     </div>
 
     <div class="side-block">
@@ -110,6 +118,7 @@
 </div>
 
 <script src="/static/known-info.js?v={{ ASSET_V }}"></script>
+<script src="/static/evidence.js?v={{ ASSET_V }}"></script>
 {% if request.query_params.get('mock') == '1' %}<script src="/static/known-info-mock.js?v={{ ASSET_V }}"></script>{% endif %}
 <script src="/static/app.js?v={{ ASSET_V }}"></script>
 </body>
