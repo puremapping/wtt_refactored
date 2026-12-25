@@ -64,7 +64,7 @@
     return 'ev-' + clean;
   }
 
-  function renderCitation(citation) {
+  function renderCitation(citation, feedbackItem) {
     var c = citation && typeof citation === 'object' ? citation : {};
     var parts = [];
 
@@ -110,13 +110,26 @@
       parts.push('<div class="ev-source-ref">' + escapeHtml(c.source_ref) + '</div>');
     }
 
+    if (feedbackItem !== null && feedbackItem !== undefined) {
+      parts.push(renderFeedbackControls(c, feedbackItem));
+    }
     return '<div class="ev-citation">' + parts.join('') + '</div>';
   }
 
-  function renderDimensionGroup(group) {
+  function renderDimensionGroup(group, options) {
     var g = group && typeof group === 'object' ? group : {};
     var parts = [];
-    var citations = Array.isArray(g.citations) ? g.citations : [];
+    var baseCitations = Array.isArray(g.citations) ? g.citations : [];
+    var opts = options && typeof options === 'object' ? options : null;
+    var priorityList =
+      opts && Array.isArray(opts.priorityCitations) && opts.priorityCitations.length > 0
+        ? opts.priorityCitations
+        : null;
+    var citations = priorityList || baseCitations;
+    var feedbackBySource =
+      opts && opts.feedbackBySource && typeof opts.feedbackBySource === 'object'
+        ? opts.feedbackBySource
+        : null;
 
     parts.push('<div class="ev-group">');
     parts.push('<div class="ev-group-head">');
@@ -151,11 +164,16 @@
     }
 
     if (citations.length > 0) {
-      parts.push(
-        '<div class="ev-citation-list">' +
-          citations.map(renderCitation).join('') +
-          '</div>'
-      );
+      var rendered = citations
+        .map(function (c) {
+          if (!feedbackBySource) return renderCitation(c);
+          var sk = sourceKeyFromCitation(c);
+          var dim = (c && c.dimension) || g.dimension || '';
+          var item = feedbackBySource[sk + '|' + dim] || feedbackBySource[sk] || null;
+          return renderCitation(c, item);
+        })
+        .join('');
+      parts.push('<div class="ev-citation-list">' + rendered + '</div>');
     }
 
     parts.push('</div>');
@@ -167,23 +185,59 @@
       var panel = document.getElementById('source-evidence-panel');
       if (!panel) return;
 
+      bindFeedbackDelegation(panel);
       panel.innerHTML = '<div class="ev-loading">来源数据加载中…</div>';
 
-      fetch('/api/evidence?limit=200', { method: 'GET', credentials: 'include' })
-        .then(function (res) {
+      var evidenceReq = fetch('/api/evidence?limit=200', { method: 'GET', credentials: 'include' }).then(
+        function (res) {
           if (!res.ok) {
             throw new Error('HTTP ' + res.status);
           }
           return res.json();
-        })
-        .then(function (data) {
+        }
+      );
+
+      Promise.all([evidenceReq, fetchFeedbackList(), fetchPriorities()])
+        .then(function (results) {
+          var data = results[0];
+          var feedbackData = results[1];
+          var prioritiesData = results[2];
           var allGroups = data && Array.isArray(data.groups) ? data.groups : [];
+          var feedbackItems =
+            feedbackData && Array.isArray(feedbackData.items) ? feedbackData.items : [];
+          var hasFeedback = feedbackData !== null && feedbackData !== undefined;
+          var priorityGroups =
+            prioritiesData && Array.isArray(prioritiesData.groups) ? prioritiesData.groups : [];
+          var priorityByKey = {};
+          priorityGroups.forEach(function (pg) {
+            if (!pg || typeof pg !== 'object') return;
+            var key = [pg.city || '', pg.name || '', pg.dimension || ''].join('|');
+            if (Array.isArray(pg.priority_citations)) {
+              priorityByKey[key] = pg.priority_citations;
+            }
+          });
+          var feedbackBySource = buildFeedbackBySource(feedbackItems, allGroups);
+
           var filterInput = document.createElement('input');
           filterInput.type = 'search';
           filterInput.className = 'ev-filter-input';
           filterInput.placeholder = '按城市或景点名筛选来源';
+          var summaryBox = document.createElement('div');
+          summaryBox.className = 'ev-feedback-summary-host';
+          summaryBox.innerHTML = renderFeedbackSummary(feedbackItems);
           var listBox = document.createElement('div');
           listBox.className = 'ev-group-list';
+
+          var renderOneGroup = function (g) {
+            if (!g) return renderDimensionGroup(g);
+            var key = [g.city || '', g.name || '', g.dimension || ''].join('|');
+            var pc = priorityByKey[key];
+            if (!pc && !hasFeedback) return renderDimensionGroup(g);
+            var opts = {};
+            if (pc) opts.priorityCitations = pc;
+            if (hasFeedback) opts.feedbackBySource = feedbackBySource;
+            return renderDimensionGroup(g, opts);
+          };
 
           var renderFiltered = function () {
             var kw = filterInput.value.trim().toLowerCase();
@@ -197,13 +251,16 @@
                 })
               : allGroups;
             listBox.innerHTML = filtered.length
-              ? filtered.map(renderDimensionGroup).join('')
+              ? filtered.map(function (g) {
+                  return renderOneGroup(g);
+                }).join('')
               : '<div class="ev-empty-state">暂无来源记录</div>';
           };
 
           filterInput.addEventListener('input', renderFiltered);
           panel.innerHTML = '';
           panel.appendChild(filterInput);
+          panel.appendChild(summaryBox);
           panel.appendChild(listBox);
           renderFiltered();
         })
@@ -714,5 +771,361 @@
     } else {
       initOnlineSearchPanel();
     }
+  }
+
+  /* ==========================================================================
+   * 009 信源反馈（防茧房）：纯函数、反馈控件与「我的信源偏好」区块
+   * 以下为纯追加，不改变 007/008 既有逻辑与导出。
+   * 注意：本节全部使用函数声明（不使用 IIFE 顶层 const/let），避免
+   * initSourceEvidencePanel 在脚本求值早期被同步调用时访问未初始化绑定（TDZ）。
+   * ========================================================================== */
+
+  function sourceKeyFromCitation(citation) {
+    var c = citation && typeof citation === 'object' ? citation : {};
+    var url = c.source_url;
+    if (typeof url === 'string' && url.trim()) {
+      try {
+        var parsed = new URL(url.trim());
+        var protocol = String(parsed.protocol || '').toLowerCase();
+        if ((protocol === 'http:' || protocol === 'https:') && parsed.hostname) {
+          var host = String(parsed.hostname).toLowerCase();
+          if (host.indexOf('www.') === 0) host = host.slice(4);
+          if (host) return 'domain:' + host;
+        }
+      } catch (err) {
+        // 非法 URL 走 fallback 键
+      }
+    }
+    return (
+      'kind:' +
+      String(c.source_kind || '').trim() +
+      ':' +
+      String(c.source_name || '').trim()
+    );
+  }
+
+  function sortCitationsByWeight(citations, weightByEvidenceId) {
+    var list = Array.isArray(citations) ? citations : [];
+    var weightOf = function (c) {
+      if (typeof weightByEvidenceId === 'function') {
+        var fw = Number(weightByEvidenceId(c));
+        return isFinite(fw) ? fw : 1;
+      }
+      if (weightByEvidenceId && typeof weightByEvidenceId === 'object' && c) {
+        var raw = weightByEvidenceId[c.evidence_id];
+        if (raw === null || raw === undefined) return 1;
+        var w = Number(raw);
+        return isFinite(w) ? w : 1;
+      }
+      return 1;
+    };
+    return list
+      .map(function (c, i) {
+        return [c, i];
+      })
+      .sort(function (a, b) {
+        var wa = weightOf(a[0]);
+        var wb = weightOf(b[0]);
+        if (wb !== wa) return wb - wa;
+        return a[1] - b[1];
+      })
+      .map(function (pair) {
+        return pair[0];
+      });
+  }
+
+  function preferenceLabel(weight) {
+    var w = Number(weight);
+    if (!isFinite(w)) return '';
+    if (Math.abs(w - 1) < 1e-9) return '';
+    if (w > 1) return '偏好提升（权重 ' + w.toFixed(2) + '）';
+    return '偏好降低（权重 ' + w.toFixed(2) + '）';
+  }
+
+  function timeBasisLabel(basis) {
+    if (basis === null || basis === undefined) return '';
+    var key = String(basis);
+    if (Object.prototype.hasOwnProperty.call(TIME_BASIS_LABELS, key)) {
+      return TIME_BASIS_LABELS[key];
+    }
+    return '';
+  }
+
+  function onlineTimeLabel(citation) {
+    var c = citation && typeof citation === 'object' ? citation : {};
+    var hasValue = function (v) {
+      return v !== null && v !== undefined && String(v).trim() !== '';
+    };
+    if (hasValue(c.published_date)) return '发布时间';
+    if (hasValue(c.retrieved_at)) return '检索时间';
+    return '';
+  }
+
+  function renderFeedbackControls(citation, item) {
+    var c = citation && typeof citation === 'object' ? citation : {};
+    var it = item && typeof item === 'object' ? item : {};
+    var sk = it.source_key ? String(it.source_key) : sourceKeyFromCitation(c);
+    var value = it.value === 'up' || it.value === 'down' ? it.value : 'none';
+    var escKey = escapeHtml(sk);
+    var pref = '';
+    if (typeof it.preference_label === 'string' && it.preference_label) {
+      pref = it.preference_label;
+    } else if (it.weight !== null && it.weight !== undefined && isFinite(Number(it.weight))) {
+      pref = preferenceLabel(it.weight);
+    }
+    var parts = [];
+    parts.push('<div class="ev-fb-actions" data-source-key="' + escKey + '">');
+    parts.push(
+      '<button type="button" class="ev-fb-btn' +
+        (value === 'up' ? ' ev-fb-active' : '') +
+        '" data-fb-action="up" data-source-key="' +
+        escKey +
+        '">有用</button>'
+    );
+    parts.push(
+      '<button type="button" class="ev-fb-btn' +
+        (value === 'down' ? ' ev-fb-active' : '') +
+        '" data-fb-action="down" data-source-key="' +
+        escKey +
+        '">不靠谱</button>'
+    );
+    parts.push(
+      '<button type="button" class="ev-fb-btn" data-fb-action="clear" data-source-key="' +
+        escKey +
+        '">撤销反馈</button>'
+    );
+    if (pref) {
+      parts.push('<span class="ev-pref-label">' + escapeHtml(pref) + '</span>');
+    }
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  function getAnonFeedbackId() {
+    var key = 'wtt_feedback_anon_id';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var existing = localStorage.getItem(key);
+        if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) return existing;
+      }
+    } catch (err) {
+      // 读取 localStorage 失败时退回临时 id
+    }
+    var id = '';
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        id = crypto.randomUUID();
+      }
+    } catch (err) {
+      // 忽略
+    }
+    if (!id) {
+      id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (ch) {
+        var r = (Math.random() * 16) | 0;
+        var v = ch === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+      });
+    }
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, id);
+    } catch (err) {
+      // 忽略
+    }
+    return id;
+  }
+
+  function fetchFeedbackList() {
+    try {
+      return fetch('/api/evidence/feedback', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'X-Feedback-Anon-Id': getAnonFeedbackId() },
+      })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .catch(function () {
+          return null;
+        });
+    } catch (err) {
+      return Promise.resolve(null);
+    }
+  }
+
+  function fetchPriorities() {
+    try {
+      return fetch('/api/evidence/priorities?limit=200', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'X-Feedback-Anon-Id': getAnonFeedbackId() },
+      })
+        .then(function (res) {
+          return res && res.ok ? res.json() : null;
+        })
+        .catch(function () {
+          return null;
+        });
+    } catch (err) {
+      return Promise.resolve(null);
+    }
+  }
+
+  function postFeedbackAction(url, payload) {
+    try {
+      fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Feedback-Anon-Id': getAnonFeedbackId(),
+        },
+        body: JSON.stringify(payload || {}),
+      })
+        .then(function (res) {
+          return res && res.ok ? res : null;
+        })
+        .then(function (res) {
+          if (!res) return;
+          initSourceEvidencePanel();
+        })
+        .catch(function () {});
+    } catch (err) {
+      // 反馈写入失败不影响来源面板
+    }
+  }
+
+  function buildFeedbackBySource(items, groups) {
+    var map = {};
+    var list = Array.isArray(items) ? items : [];
+    list.forEach(function (item) {
+      if (!item || !item.source_key) return;
+      var sk = String(item.source_key);
+      var dim = item.dimension ? String(item.dimension) : '*';
+      map[sk + '|' + dim] = item;
+      if (dim === '*') map[sk] = item;
+    });
+    var groupList = Array.isArray(groups) ? groups : [];
+    groupList.forEach(function (g) {
+      if (!g) return;
+      var citations = Array.isArray(g.citations) ? g.citations : [];
+      citations.forEach(function (c) {
+        var sk = sourceKeyFromCitation(c);
+        var dim = (c && c.dimension) || g.dimension || '';
+        if (!map[sk + '|' + dim] && !map[sk]) {
+          map[sk + '|' + dim] = {
+            source_key: sk,
+            value: 'none',
+            weight: 1,
+            preference_label: '',
+          };
+        }
+      });
+    });
+    return map;
+  }
+
+  function renderFeedbackSummary(items) {
+    var list = Array.isArray(items) ? items : [];
+    var dirLabels = { up: '我标记为有用', down: '我标记为不靠谱' };
+    var parts = [];
+    parts.push('<div class="ev-feedback-summary">');
+    parts.push('<div class="ev-feedback-summary-head">');
+    parts.push('<span class="ev-feedback-summary-title">我的信源偏好</span>');
+    if (list.length > 0) {
+      parts.push(
+        '<button type="button" class="ev-fb-btn ev-fb-reset-all" data-fb-reset-all="1">重置全部</button>'
+      );
+    }
+    parts.push('</div>');
+    if (list.length === 0) {
+      parts.push('<div class="ev-feedback-empty">暂无信源偏好标记</div>');
+    } else {
+      list.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var sk = item.source_key ? String(item.source_key) : '';
+        var val = item.value ? String(item.value) : '';
+        var dirLabel = dirLabels[val] || '';
+        var pref = '';
+        if (typeof item.preference_label === 'string' && item.preference_label) {
+          pref = item.preference_label;
+        } else if (
+          item.weight !== null &&
+          item.weight !== undefined &&
+          isFinite(Number(item.weight))
+        ) {
+          pref = preferenceLabel(item.weight);
+        }
+        var reason = item.reason_label ? String(item.reason_label) : '';
+        parts.push('<div class="ev-feedback-row">');
+        parts.push('<span class="ev-feedback-source">' + escapeHtml(sk) + '</span>');
+        if (dirLabel) {
+          parts.push('<span class="ev-feedback-dir">' + escapeHtml(dirLabel) + '</span>');
+        }
+        if (pref) {
+          parts.push('<span class="ev-pref-label">' + escapeHtml(pref) + '</span>');
+        }
+        if (reason) {
+          parts.push('<span class="ev-feedback-reason">' + escapeHtml(reason) + '</span>');
+        }
+        parts.push(
+          '<button type="button" class="ev-fb-btn ev-fb-reset-item" data-fb-reset-source="' +
+            escapeHtml(sk) +
+            '">重置此项</button>'
+        );
+        parts.push('</div>');
+      });
+    }
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  function bindFeedbackDelegation(panel) {
+    if (!panel || panel.__evFbDelegationBound) return;
+    panel.__evFbDelegationBound = true;
+    panel.addEventListener('click', function (event) {
+      try {
+        var target = event && event.target;
+        if (!target || typeof target.closest !== 'function') return;
+        var actionBtn = target.closest('[data-fb-action]');
+        if (actionBtn) {
+          var action = String(actionBtn.getAttribute('data-fb-action') || '');
+          if (action !== 'up' && action !== 'down' && action !== 'clear') return;
+          var container = actionBtn.closest('.ev-fb-actions') || actionBtn;
+          var sourceKey = String(
+            container.getAttribute('data-source-key') ||
+              actionBtn.getAttribute('data-source-key') ||
+              ''
+          );
+          if (!sourceKey) return;
+          var currentValue = 'none';
+          var activeBtn = container.querySelector
+            ? container.querySelector('[data-fb-action].ev-fb-active')
+            : null;
+          if (activeBtn) {
+            var activeAction = String(activeBtn.getAttribute('data-fb-action') || '');
+            if (activeAction === 'up' || activeAction === 'down') currentValue = activeAction;
+          }
+          var value = action === 'clear' ? 'clear' : action === currentValue ? 'clear' : action;
+          postFeedbackAction('/api/evidence/feedback', {
+            source_key: sourceKey,
+            value: value,
+            reason: '',
+          });
+          return;
+        }
+        var resetSourceBtn = target.closest('[data-fb-reset-source]');
+        if (resetSourceBtn) {
+          var sk = String(resetSourceBtn.getAttribute('data-fb-reset-source') || '');
+          postFeedbackAction('/api/evidence/feedback/reset', sk ? { source_key: sk } : {});
+          return;
+        }
+        var resetAllBtn = target.closest('[data-fb-reset-all]');
+        if (resetAllBtn) {
+          postFeedbackAction('/api/evidence/feedback/reset', {});
+        }
+      } catch (err) {
+        // 反馈交互失败不影响来源面板
+      }
+    });
   }
 })();

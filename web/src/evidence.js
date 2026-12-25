@@ -62,7 +62,7 @@ export function statusBadgeClass(status) {
   return 'ev-' + clean;
 }
 
-export function renderCitation(citation) {
+export function renderCitation(citation, feedbackItem) {
   const c = citation && typeof citation === 'object' ? citation : {};
   const parts = [];
 
@@ -108,13 +108,26 @@ export function renderCitation(citation) {
     parts.push(`<div class="ev-source-ref">${escapeHtml(c.source_ref)}</div>`);
   }
 
+  if (feedbackItem !== null && feedbackItem !== undefined) {
+    parts.push(renderFeedbackControls(c, feedbackItem));
+  }
   return `<div class="ev-citation">${parts.join('')}</div>`;
 }
 
-export function renderDimensionGroup(group) {
+export function renderDimensionGroup(group, options) {
   const g = group && typeof group === 'object' ? group : {};
   const parts = [];
-  const citations = Array.isArray(g.citations) ? g.citations : [];
+  const baseCitations = Array.isArray(g.citations) ? g.citations : [];
+  const opts = options && typeof options === 'object' ? options : null;
+  const priorityList =
+    opts && Array.isArray(opts.priorityCitations) && opts.priorityCitations.length > 0
+      ? opts.priorityCitations
+      : null;
+  const citations = priorityList || baseCitations;
+  const feedbackBySource =
+    opts && opts.feedbackBySource && typeof opts.feedbackBySource === 'object'
+      ? opts.feedbackBySource
+      : null;
 
   parts.push('<div class="ev-group">');
   parts.push('<div class="ev-group-head">');
@@ -146,7 +159,16 @@ export function renderDimensionGroup(group) {
   }
 
   if (citations.length > 0) {
-    parts.push(`<div class="ev-citation-list">${citations.map(renderCitation).join('')}</div>`);
+    const rendered = citations
+      .map(function (c) {
+        if (!feedbackBySource) return renderCitation(c);
+        const sk = sourceKeyFromCitation(c);
+        const dim = (c && c.dimension) || g.dimension || '';
+        const item = feedbackBySource[sk + '|' + dim] || feedbackBySource[sk] || null;
+        return renderCitation(c, item);
+      })
+      .join('');
+    parts.push(`<div class="ev-citation-list">${rendered}</div>`);
   }
 
   parts.push('</div>');
@@ -158,23 +180,58 @@ function initSourceEvidencePanel() {
     const panel = document.getElementById('source-evidence-panel');
     if (!panel) return;
 
+    bindFeedbackDelegation(panel);
     panel.innerHTML = '<div class="ev-loading">来源数据加载中…</div>';
 
-    fetch('/api/evidence?limit=200', { method: 'GET', credentials: 'include' })
+    const evidenceReq = fetch('/api/evidence?limit=200', { method: 'GET', credentials: 'include' })
       .then((res) => {
         if (!res.ok) {
           throw new Error('HTTP ' + res.status);
         }
         return res.json();
-      })
-      .then((data) => {
+      });
+
+    Promise.all([evidenceReq, fetchFeedbackList(), fetchPriorities()])
+      .then((results) => {
+        const data = results[0];
+        const feedbackData = results[1];
+        const prioritiesData = results[2];
         const allGroups = data && Array.isArray(data.groups) ? data.groups : [];
+        const feedbackItems =
+          feedbackData && Array.isArray(feedbackData.items) ? feedbackData.items : [];
+        const hasFeedback = feedbackData !== null && feedbackData !== undefined;
+        const priorityGroups =
+          prioritiesData && Array.isArray(prioritiesData.groups) ? prioritiesData.groups : [];
+        const priorityByKey = {};
+        priorityGroups.forEach((pg) => {
+          if (!pg || typeof pg !== 'object') return;
+          const key = [pg.city || '', pg.name || '', pg.dimension || ''].join('|');
+          if (Array.isArray(pg.priority_citations)) {
+            priorityByKey[key] = pg.priority_citations;
+          }
+        });
+        const feedbackBySource = buildFeedbackBySource(feedbackItems, allGroups);
+
         const filterInput = document.createElement('input');
         filterInput.type = 'search';
         filterInput.className = 'ev-filter-input';
         filterInput.placeholder = '按城市或景点名筛选来源';
+        const summaryBox = document.createElement('div');
+        summaryBox.className = 'ev-feedback-summary-host';
+        summaryBox.innerHTML = renderFeedbackSummary(feedbackItems);
         const listBox = document.createElement('div');
         listBox.className = 'ev-group-list';
+
+        const renderOneGroup = (g) => {
+          if (!g) return renderDimensionGroup(g);
+          const key = [g.city || '', g.name || '', g.dimension || ''].join('|');
+          const pc = priorityByKey[key];
+          if (!pc && !hasFeedback) return renderDimensionGroup(g);
+          const opts = {};
+          if (pc) opts.priorityCitations = pc;
+          if (hasFeedback) opts.feedbackBySource = feedbackBySource;
+          return renderDimensionGroup(g, opts);
+        };
 
         const renderFiltered = () => {
           const kw = filterInput.value.trim().toLowerCase();
@@ -188,13 +245,14 @@ function initSourceEvidencePanel() {
               })
             : allGroups;
           listBox.innerHTML = filtered.length
-            ? filtered.map(renderDimensionGroup).join('')
+            ? filtered.map((g) => renderOneGroup(g)).join('')
             : '<div class="ev-empty-state">暂无来源记录</div>';
         };
 
         filterInput.addEventListener('input', renderFiltered);
         panel.innerHTML = '';
         panel.appendChild(filterInput);
+        panel.appendChild(summaryBox);
         panel.appendChild(listBox);
         renderFiltered();
       })
@@ -669,4 +727,327 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   } else {
     initOnlineSearchPanel();
   }
+}
+
+/* ==========================================================================
+ * 009 信源反馈（防茧房）：纯函数、反馈控件与「我的信源偏好」区块
+ * 以下为纯追加，不改变 007/008 既有逻辑与导出。
+ * 注意：本节全部使用函数声明（不使用模块级 const/let），避免 initSourceEvidencePanel
+ * 在模块求值早期被同步调用时访问未初始化绑定（TDZ）。
+ * ========================================================================== */
+
+export function sourceKeyFromCitation(citation) {
+  const c = citation && typeof citation === 'object' ? citation : {};
+  const url = c.source_url;
+  if (typeof url === 'string' && url.trim()) {
+    try {
+      const parsed = new URL(url.trim());
+      const protocol = String(parsed.protocol || '').toLowerCase();
+      if ((protocol === 'http:' || protocol === 'https:') && parsed.hostname) {
+        let host = String(parsed.hostname).toLowerCase();
+        if (host.indexOf('www.') === 0) host = host.slice(4);
+        if (host) return 'domain:' + host;
+      }
+    } catch (err) {
+      // 非法 URL 走 fallback 键
+    }
+  }
+  return (
+    'kind:' +
+    String(c.source_kind || '').trim() +
+    ':' +
+    String(c.source_name || '').trim()
+  );
+}
+
+export function sortCitationsByWeight(citations, weightByEvidenceId) {
+  const list = Array.isArray(citations) ? citations : [];
+  const weightOf = (c) => {
+    if (typeof weightByEvidenceId === 'function') {
+      const w = Number(weightByEvidenceId(c));
+      return isFinite(w) ? w : 1;
+    }
+    if (weightByEvidenceId && typeof weightByEvidenceId === 'object' && c) {
+      const raw = weightByEvidenceId[c.evidence_id];
+      if (raw === null || raw === undefined) return 1;
+      const w = Number(raw);
+      return isFinite(w) ? w : 1;
+    }
+    return 1;
+  };
+  return list
+    .map((c, i) => [c, i])
+    .sort((a, b) => {
+      const wa = weightOf(a[0]);
+      const wb = weightOf(b[0]);
+      if (wb !== wa) return wb - wa;
+      return a[1] - b[1];
+    })
+    .map((pair) => pair[0]);
+}
+
+export function preferenceLabel(weight) {
+  const w = Number(weight);
+  if (!isFinite(w)) return '';
+  if (Math.abs(w - 1) < 1e-9) return '';
+  if (w > 1) return '偏好提升（权重 ' + w.toFixed(2) + '）';
+  return '偏好降低（权重 ' + w.toFixed(2) + '）';
+}
+
+export function timeBasisLabel(basis) {
+  if (basis === null || basis === undefined) return '';
+  const key = String(basis);
+  if (Object.prototype.hasOwnProperty.call(TIME_BASIS_LABELS, key)) {
+    return TIME_BASIS_LABELS[key];
+  }
+  return '';
+}
+
+export function onlineTimeLabel(citation) {
+  const c = citation && typeof citation === 'object' ? citation : {};
+  const hasValue = (v) => v !== null && v !== undefined && String(v).trim() !== '';
+  if (hasValue(c.published_date)) return '发布时间';
+  if (hasValue(c.retrieved_at)) return '检索时间';
+  return '';
+}
+
+export function renderFeedbackControls(citation, item) {
+  const c = citation && typeof citation === 'object' ? citation : {};
+  const it = item && typeof item === 'object' ? item : {};
+  const sk = it.source_key ? String(it.source_key) : sourceKeyFromCitation(c);
+  const value = it.value === 'up' || it.value === 'down' ? it.value : 'none';
+  const escKey = escapeHtml(sk);
+  let pref = '';
+  if (typeof it.preference_label === 'string' && it.preference_label) {
+    pref = it.preference_label;
+  } else if (it.weight !== null && it.weight !== undefined && isFinite(Number(it.weight))) {
+    pref = preferenceLabel(it.weight);
+  }
+  const parts = [];
+  parts.push(`<div class="ev-fb-actions" data-source-key="${escKey}">`);
+  parts.push(
+    `<button type="button" class="ev-fb-btn${value === 'up' ? ' ev-fb-active' : ''}" data-fb-action="up" data-source-key="${escKey}">有用</button>`,
+  );
+  parts.push(
+    `<button type="button" class="ev-fb-btn${value === 'down' ? ' ev-fb-active' : ''}" data-fb-action="down" data-source-key="${escKey}">不靠谱</button>`,
+  );
+  parts.push(
+    `<button type="button" class="ev-fb-btn" data-fb-action="clear" data-source-key="${escKey}">撤销反馈</button>`,
+  );
+  if (pref) {
+    parts.push(`<span class="ev-pref-label">${escapeHtml(pref)}</span>`);
+  }
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function getAnonFeedbackId() {
+  const key = 'wtt_feedback_anon_id';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = localStorage.getItem(key);
+      if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) return existing;
+    }
+  } catch (err) {
+    // 读取 localStorage 失败时退回临时 id
+  }
+  let id = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      id = crypto.randomUUID();
+    }
+  } catch (err) {
+    // 忽略
+  }
+  if (!id) {
+    id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+      const r = (Math.random() * 16) | 0;
+      const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, id);
+  } catch (err) {
+    // 忽略
+  }
+  return id;
+}
+
+function fetchFeedbackList() {
+  try {
+    return fetch('/api/evidence/feedback', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'X-Feedback-Anon-Id': getAnonFeedbackId() },
+    })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .catch(() => null);
+  } catch (err) {
+    return Promise.resolve(null);
+  }
+}
+
+function fetchPriorities() {
+  try {
+    return fetch('/api/evidence/priorities?limit=200', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'X-Feedback-Anon-Id': getAnonFeedbackId() },
+    })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .catch(() => null);
+  } catch (err) {
+    return Promise.resolve(null);
+  }
+}
+
+function postFeedbackAction(url, payload) {
+  try {
+    fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Feedback-Anon-Id': getAnonFeedbackId(),
+      },
+      body: JSON.stringify(payload || {}),
+    })
+      .then((res) => (res && res.ok ? res : null))
+      .then((res) => {
+        if (!res) return;
+        initSourceEvidencePanel();
+      })
+      .catch(() => {});
+  } catch (err) {
+    // 反馈写入失败不影响来源面板
+  }
+}
+
+function buildFeedbackBySource(items, groups) {
+  const map = {};
+  const list = Array.isArray(items) ? items : [];
+  list.forEach((item) => {
+    if (!item || !item.source_key) return;
+    const sk = String(item.source_key);
+    const dim = item.dimension ? String(item.dimension) : '*';
+    map[sk + '|' + dim] = item;
+    if (dim === '*') map[sk] = item;
+  });
+  const groupList = Array.isArray(groups) ? groups : [];
+  groupList.forEach((g) => {
+    if (!g) return;
+    const citations = Array.isArray(g.citations) ? g.citations : [];
+    citations.forEach((c) => {
+      const sk = sourceKeyFromCitation(c);
+      const dim = (c && c.dimension) || g.dimension || '';
+      if (!map[sk + '|' + dim] && !map[sk]) {
+        map[sk + '|' + dim] = { source_key: sk, value: 'none', weight: 1, preference_label: '' };
+      }
+    });
+  });
+  return map;
+}
+
+function renderFeedbackSummary(items) {
+  const list = Array.isArray(items) ? items : [];
+  const dirLabels = { up: '我标记为有用', down: '我标记为不靠谱' };
+  const parts = [];
+  parts.push('<div class="ev-feedback-summary">');
+  parts.push('<div class="ev-feedback-summary-head">');
+  parts.push('<span class="ev-feedback-summary-title">我的信源偏好</span>');
+  if (list.length > 0) {
+    parts.push(
+      '<button type="button" class="ev-fb-btn ev-fb-reset-all" data-fb-reset-all="1">重置全部</button>',
+    );
+  }
+  parts.push('</div>');
+  if (list.length === 0) {
+    parts.push('<div class="ev-feedback-empty">暂无信源偏好标记</div>');
+  } else {
+    list.forEach((item) => {
+      if (!item || typeof item !== 'object') return;
+      const sk = item.source_key ? String(item.source_key) : '';
+      const val = item.value ? String(item.value) : '';
+      const dirLabel = dirLabels[val] || '';
+      let pref = '';
+      if (typeof item.preference_label === 'string' && item.preference_label) {
+        pref = item.preference_label;
+      } else if (
+        item.weight !== null &&
+        item.weight !== undefined &&
+        isFinite(Number(item.weight))
+      ) {
+        pref = preferenceLabel(item.weight);
+      }
+      const reason = item.reason_label ? String(item.reason_label) : '';
+      parts.push('<div class="ev-feedback-row">');
+      parts.push(`<span class="ev-feedback-source">${escapeHtml(sk)}</span>`);
+      if (dirLabel) {
+        parts.push(`<span class="ev-feedback-dir">${escapeHtml(dirLabel)}</span>`);
+      }
+      if (pref) {
+        parts.push(`<span class="ev-pref-label">${escapeHtml(pref)}</span>`);
+      }
+      if (reason) {
+        parts.push(`<span class="ev-feedback-reason">${escapeHtml(reason)}</span>`);
+      }
+      parts.push(
+        `<button type="button" class="ev-fb-btn ev-fb-reset-item" data-fb-reset-source="${escapeHtml(sk)}">重置此项</button>`,
+      );
+      parts.push('</div>');
+    });
+  }
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function bindFeedbackDelegation(panel) {
+  if (!panel || panel.__evFbDelegationBound) return;
+  panel.__evFbDelegationBound = true;
+  panel.addEventListener('click', (event) => {
+    try {
+      const target = event && event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const actionBtn = target.closest('[data-fb-action]');
+      if (actionBtn) {
+        const action = String(actionBtn.getAttribute('data-fb-action') || '');
+        if (action !== 'up' && action !== 'down' && action !== 'clear') return;
+        const container = actionBtn.closest('.ev-fb-actions') || actionBtn;
+        const sourceKey = String(
+          container.getAttribute('data-source-key') ||
+            actionBtn.getAttribute('data-source-key') ||
+            '',
+        );
+        if (!sourceKey) return;
+        let currentValue = 'none';
+        const activeBtn = container.querySelector
+          ? container.querySelector('[data-fb-action].ev-fb-active')
+          : null;
+        if (activeBtn) {
+          const activeAction = String(activeBtn.getAttribute('data-fb-action') || '');
+          if (activeAction === 'up' || activeAction === 'down') currentValue = activeAction;
+        }
+        const value = action === 'clear' ? 'clear' : action === currentValue ? 'clear' : action;
+        postFeedbackAction('/api/evidence/feedback', {
+          source_key: sourceKey,
+          value: value,
+          reason: '',
+        });
+        return;
+      }
+      const resetSourceBtn = target.closest('[data-fb-reset-source]');
+      if (resetSourceBtn) {
+        const sk = String(resetSourceBtn.getAttribute('data-fb-reset-source') || '');
+        postFeedbackAction('/api/evidence/feedback/reset', sk ? { source_key: sk } : {});
+        return;
+      }
+      const resetAllBtn = target.closest('[data-fb-reset-all]');
+      if (resetAllBtn) {
+        postFeedbackAction('/api/evidence/feedback/reset', {});
+      }
+    } catch (err) {
+      // 反馈交互失败不影响来源面板
+    }
+  });
 }

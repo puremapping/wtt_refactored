@@ -140,3 +140,19 @@
 - 前端直连暴露 Key：浏览器直接调 Tavily——Key 暴露在前端、无法服务端缓存/限流/脱敏，也绕开预算闸门。
 - 加第三次 LLM 调用合成回答：把搜索结果塞回 prompt 再生成一次回复——破坏「抽取 + 回复」两次调用不变量、冲击既有调用计数与引导/模拟回归、增加延迟与费用。
 - LLM 判摘要结论：用 LLM 从摘要抽 `dimension`/`value` 或判冲突——增加模型成本与不确定性、不可复算、违背「默认不新增 LLM 调用」；改为确定性正则 + 歧义不判。
+
+---
+
+## D-013 信源反馈按主体隔离 + 匿名内存 TTL + 有界衰减权重 + 冲突覆盖防茧房
+
+**决策**：009「信源反馈与优先级学习（防茧房）」的偏好权重严格按**反馈主体隔离**（登录取服务端 `current_user_optional` 的 `user["id"]`、内部键 `user:<id>`，忽略 body `user_id`；匿名取 `X-Feedback-Anon-Id` 头、正则 `^[A-Za-z0-9_-]{8,64}$`、内部键 `anon:<id>`），**不存在全站共享权重**。存储分层：登录落新表 `source_feedback`（10 列，DDL 与 `data-model.md` §2.3 一致，`UNIQUE(user_id, source_key, dimension)`，SQL 强制 `WHERE user_id=?`）；匿名只存进程内存 `_ANON_STORE` + `threading.Lock` + 24h 滑动 TTL（默认 86400s，重启清空，绝不落 SQLite，遵守宪法 III）。反馈采用三态设值幂等 `up/down/clear`（`dimension` 默认 `"*"`、显式 `""` 非法；原因限 5 个白名单 code `accurate`/`helpful`/`spammy`/`outdated`/`unreliable` 或空串；同 `(value, reason, dimension)` 重复提交不刷新 `updated_at` 防刷衰减时钟；`clear` 删行并幂等返回 `cleared=true, item.value="clear", weight=1.0, updated_at=""`）。权重由公开确定性纯函数 `compute_weight` 计算：半衰期衰减 `0.5**(age/half_life)` + 线性有界截断 `clamp(1.0 + step*net, min_w, max_w)`（默认 0.6/1.8/0.1/30 天，无匹配行精确中性 1.0，`dimension="*"` 只算全局一次）。优先级应用走显式参数与独立预览接口：`build_prompt_evidence_text(city, limit=12, weights=None)` 以 `evidence_id` 为键，全 1.0 中性短路委托原 `_select_prompt_citations` 保证无反馈逐字不变；冲突/多值组优先覆盖不同结论值（≤4 个值 100% 覆盖）+ 剩余名额补未出现 `source_kind` 探索保底，单值组第 2 个优先不同 `source_kind`；展示排序 `priority_citations` 全量保留只重排并附 `preference_weight`/`preference_label`，公开 `credibility` 与交叉验证统计/状态不动。HTTP 仅新增 3 个 path key（`/api/evidence/feedback` GET+POST、`/api/evidence/feedback/reset` POST、`/api/evidence/priorities` GET，共 4 个操作；POST 用 `request: Request` 手动解析 JSON 保证 400 而非 422，写限流匿名 20/分、登录 60/分超限 429 且零写库）；前端双路径 `evidence.js` 导出 6 个纯函数（`sourceKeyFromCitation`、`sortCitationsByWeight`、`preferenceLabel`、`timeBasisLabel`、`onlineTimeLabel`、`renderFeedbackControls`），`renderCitation`/`renderDimensionGroup` 可选第二参数省略时逐字不变，匿名 ID 存 localStorage `wtt_feedback_anon_id`，事件委托挂 `#source-evidence-panel` 不改 `app.js`。时间口径严格区分「发布时间/采集整理时间/生效时间/检索时间」（`onlineTimeLabel` 无 `published_date` 时标「检索时间」）。规范全文见 `docs/design/DESIGN-source-feedback.md`。
+
+**为什么**：全站共享权重会被单用户刷赞带偏所有人和模型参考，主体级隔离让「伪造匿名 ID」只能改自己的视图，从结构上消除跨用户操纵；宪法 III 明文要求匿名会话/数据只存进程内存并遵守 TTL、不落库，匿名内存 24h 滑动 TTL 零豁免成本即可合规提供匿名反馈体验。三态设值而非 toggle/流水累加消除前后端状态不同步与重复刷票；同值重复提交不刷新 `updated_at` 堵住「连点刷新半衰期时钟」漏洞；指数半衰期（30/60 天精确 50%/25% 衰减）配线性 clamp 到 `[0.6, 1.8]` 既让偏好随时间自然淡化、又永不归零或无限放大，公式透明可解释。模型代表「冲突结论优先覆盖 + 异 `source_kind` 探索保底 + 全量引用只重排不删」保证用户给一方点赞也挤不掉反对结论或小众来源类型，公开 `credibility` 与个人偏好标签分离，防茧房硬约束不被权重突破。`weights=None`/全 1.0 短路 + 可选第二参数省略逐字不变 + 独立 `/api/evidence/priorities` 预览，让 007/008 默认契约、`agent_runtime.py` 与 `/api/chat` 零回归；时间口径准确标注避免 008 basic 搜索缺 `published_date` 回退采集时间后被误读为发布时间。
+
+**被否**：
+- 全站共享权重：做全站聚合/平均信源权重（或按 IP 聚合匿名反馈）——1 个用户或脚本刷赞即可带偏全部用户的展示排序与模型参考，NAT 下按 IP 还会互相污染并涉隐私追踪，违背「我的反馈只影响我自己」与防操纵初衷。
+- 匿名落 SQLite（违反宪法 III）：把匿名访客反馈也写进 SQLite 表跨重启持久化——与宪法 III「匿名会话 MUST 只保存在进程内存并遵守 TTL，不落库、不跨重启保留」字面冲突，需 Complexity Tracking 豁免且隐私收益不匹配；改采进程内存 `_ANON_STORE` + 锁 + 24h 滑动 TTL。
+- 历史流水累加积分：只追加点赞/点踩事件流水按历史次数累加积分（或同值重复提交也刷新时间）——可被反复点击无限刷高权重、改判解释困难；改为每 `(主体, source_key, dimension)` 至多 1 条当前态记录、设值幂等且同值不改 `updated_at`。
+- 改 `/api/evidence` 默认响应或 `agent_runtime.py`：直接在 `GET /api/evidence` 默认响应里替换/删减排好序的引用，或改 `agent_runtime.py` / `routers/chat.py` / `orchestrator.py` 把个性化权重塞进 `/api/chat` 默认 prompt——破坏 007 默认接口断言、冲击机构智能体 prompt 基线与 `/api/chat` 9 字段/两次模型调用不变量；改为 `weights` 可选参数中性短路 + 独立 `priority_citations`/`prompt_text` 预览接口。
+- 黑箱 ML 学习权重：引入机器学习/协同过滤模型或调 LLM 从反馈文本学习权重——不可解释、不可复算、违背默认零 LLM 调用与「不做不可解释的纯黑箱权重自学习」原则，规则参数无法公开核查。
+- 查询词改写凑规则命中率：为提升客观规则命中率在 009 顺手做查询词改写/多 query 扩展——改变搜索召回语义、放大 Tavily 配额消耗，混淆「偏好权重」与「搜索召回」两个独立问题；明确列为非目标留待后续独立评估。

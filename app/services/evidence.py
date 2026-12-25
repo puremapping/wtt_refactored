@@ -655,7 +655,9 @@ def _format_prompt_citation(c: dict) -> str:
     return line
 
 
-def build_prompt_evidence_text(city: str, limit: int = 12) -> str:
+def build_prompt_evidence_text(
+    city: str, limit: int = 12, weights: dict | None = None
+) -> str:
     """构建供模型参考的真实来源证据文本；空城市、无证据或异常时返回空串。"""
     try:
         if not city or not str(city).strip():
@@ -674,9 +676,136 @@ def build_prompt_evidence_text(city: str, limit: int = 12) -> str:
             if group.get("demo_only"):
                 title += "（仅演示数据）"
             lines.append(title)
-            for c in _select_prompt_citations(group):
+            for c in select_prompt_citations_for_group(group, weights):
                 lines.append(_format_prompt_citation(c))
         lines.append(_PROMPT_EVIDENCE_FOOTER)
         return "\n".join(lines)
     except Exception:
         return ""
+
+
+# ---------------------------------------------------------------------------
+# 6. 权重代表选取与时间口径 helper（009 US2，T013；additive，不改原默认行为）
+# ---------------------------------------------------------------------------
+
+def time_basis_label(basis: str) -> str:
+    """时间口径枚举 → 中文标签（未知或空返回空串）。"""
+    return TIME_BASES.get(basis, "") if basis else ""
+
+
+def _prompt_citation_factor(citation: dict, weights: dict) -> float:
+    """从 weights 取 citation 的偏好权重因子；缺失或非数值按 1.0。"""
+    try:
+        raw = weights.get(citation.get("evidence_id"))
+        if raw is None:
+            raw = weights.get(str(citation.get("evidence_id")), 1.0)
+        return float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _select_prompt_citations_weighted(group: dict, weights: dict) -> list[dict]:
+    """按偏好权重选取模型喂料代表（data-model §4.1 防茧房规则）。
+
+    - 全 1.0（差 < 1e-9）中性短路，委托原 ``_select_prompt_citations``；
+    - 冲突/多值组：先按值最大 factor 降序覆盖至多 4 个不同结论值，
+      剩余名额优先补未出现的 source_kind，再按 factor 补满；
+    - 单值/非冲突组：取 2 个，第 1 个最高 factor，第 2 个优先不同 source_kind。
+    不修改入参 group / citations。
+    """
+    citations = list(group.get("citations") or [])
+    if not citations:
+        return []
+
+    factors = [_prompt_citation_factor(c, weights) for c in citations]
+    if all(abs(f - 1.0) < 1e-9 for f in factors):
+        return _select_prompt_citations(group)
+
+    ordered = sorted(
+        range(len(citations)), key=lambda idx: (-factors[idx], idx)
+    )
+
+    distinct_values = []
+    seen_values = set()
+    for c in citations:
+        val = c.get("value")
+        if val not in seen_values:
+            seen_values.add(val)
+            distinct_values.append(val)
+
+    is_conflict = (
+        group.get("status") in ("conflicting", "divergent_opinion")
+        or len(distinct_values) > 1
+    )
+
+    if is_conflict:
+        target = min(len(citations), 4)
+        # 每个值的代表：该值中 factor 最大（并列原索引最小）的 citation
+        value_best = {}
+        for idx in ordered:
+            val = citations[idx].get("value")
+            if val not in value_best:
+                value_best[val] = idx
+        value_order = sorted(
+            range(len(distinct_values)),
+            key=lambda vi: (-factors[value_best[distinct_values[vi]]], vi),
+        )
+        selected = []
+        selected_idx = set()
+        for vi in value_order[: min(len(distinct_values), 4)]:
+            idx = value_best[distinct_values[vi]]
+            if idx not in selected_idx:
+                selected.append(citations[idx])
+                selected_idx.add(idx)
+
+        if len(selected) < target:
+            selected_kinds = {c.get("source_kind") for c in selected}
+            for idx in ordered:
+                if len(selected) >= target:
+                    break
+                if idx in selected_idx:
+                    continue
+                if citations[idx].get("source_kind") not in selected_kinds:
+                    selected.append(citations[idx])
+                    selected_idx.add(idx)
+                    selected_kinds.add(citations[idx].get("source_kind"))
+        if len(selected) < target:
+            for idx in ordered:
+                if len(selected) >= target:
+                    break
+                if idx in selected_idx:
+                    continue
+                selected.append(citations[idx])
+                selected_idx.add(idx)
+        return selected
+
+    # 单值/非冲突分支
+    target = min(len(citations), 2)
+    first_idx = ordered[0]
+    selected = [citations[first_idx]]
+    if target >= 2:
+        first_kind = citations[first_idx].get("source_kind")
+        second_idx = None
+        for idx in ordered:
+            if idx == first_idx:
+                continue
+            if citations[idx].get("source_kind") != first_kind:
+                second_idx = idx
+                break
+        if second_idx is None:
+            for idx in ordered:
+                if idx != first_idx:
+                    second_idx = idx
+                    break
+        if second_idx is not None:
+            selected.append(citations[second_idx])
+    return selected
+
+
+def select_prompt_citations_for_group(
+    group: dict, weights: dict | None = None
+) -> list[dict]:
+    """公开的代表选取入口：weights=None 委托原逻辑，否则走加权规则。"""
+    if weights is None:
+        return _select_prompt_citations(group)
+    return _select_prompt_citations_weighted(group, weights)

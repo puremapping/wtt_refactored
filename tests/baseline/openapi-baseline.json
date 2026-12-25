@@ -1988,6 +1988,228 @@
           }
         }
       }
+    },
+    "/api/evidence/feedback": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "List Source Feedback",
+        "description": "查询当前主体的信源反馈列表（GET 不限流；匿名无合法标识返回空 items 200）。",
+        "operationId": "list_source_feedback_api_evidence_feedback_get",
+        "parameters": [
+          {
+            "name": "source_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source Key"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Submit Source Feedback",
+        "description": "写入/撤销一条信源反馈：up/down/clear 三态，返回精确三键 {ok,item,cleared}。\n\n执行顺序冻结：主体解析 → 匿名 header 校验（400）→ 写限流（429）→\n手动解析 JSON（400）→ 服务校验（ValueError → 400）→ 精确键响应。\nbody 中的 ``user_id`` 等未知键一律忽略。",
+        "operationId": "submit_source_feedback_api_evidence_feedback_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/feedback/reset": {
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Reset Source Feedback",
+        "description": "清除当前主体的信源反馈（返回 {ok,cleared}）。\n\n- 未提供有效 ``source_key``（缺省/空串）→ 清空该主体全部反馈，忽略 ``dimension``；\n- 提供 ``source_key`` 时才按 ``dimension`` 过滤（非法仍 400）。",
+        "operationId": "reset_source_feedback_api_evidence_feedback_reset_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/priorities": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "List Evidence Priorities",
+        "description": "优先级预览：交叉验证分组 + 当前主体偏好权重排序与喂料代表（GET 只读、不限流）。\n\n- 参数校验同 007 ``GET /api/evidence``（非法 → 400）；``include_prompt`` 仅 0/1；\n- 匿名 header 缺失/非法按空主体（不 400）；\n- ``include_prompt=1`` 时响应额外含 ``prompt_text``；为 0 时不含该键。",
+        "operationId": "list_evidence_priorities_api_evidence_priorities_get",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "City"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Dimension"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "50",
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "include_prompt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "0",
+              "title": "Include Prompt"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

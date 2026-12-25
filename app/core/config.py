@@ -83,6 +83,15 @@ WEB_SEARCH_RATE_USER_PER_MIN = int(os.environ.get("WEB_SEARCH_RATE_USER_PER_MIN"
 WEB_SEARCH_CHAT_PER_SESSION = int(os.environ.get("WEB_SEARCH_CHAT_PER_SESSION", "3"))
 WEB_SEARCH_CHAT_PER_USER_DAY = int(os.environ.get("WEB_SEARCH_CHAT_PER_USER_DAY", "20"))
 
+# ---- 信源反馈权重（009 feature）----
+SOURCE_FEEDBACK_MIN_WEIGHT = float(os.environ.get("SOURCE_FEEDBACK_MIN_WEIGHT", "0.6"))
+SOURCE_FEEDBACK_MAX_WEIGHT = float(os.environ.get("SOURCE_FEEDBACK_MAX_WEIGHT", "1.8"))
+SOURCE_FEEDBACK_STEP = float(os.environ.get("SOURCE_FEEDBACK_STEP", "0.1"))
+SOURCE_FEEDBACK_HALF_LIFE_DAYS = float(os.environ.get("SOURCE_FEEDBACK_HALF_LIFE_DAYS", "30"))
+SOURCE_FEEDBACK_ANON_TTL_SECONDS = int(os.environ.get("SOURCE_FEEDBACK_ANON_TTL_SECONDS", "86400"))
+SOURCE_FEEDBACK_RATE_ANON_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_ANON_PER_MIN", "20"))
+SOURCE_FEEDBACK_RATE_USER_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_USER_PER_MIN", "60"))
+
 # ---- 认证 ----
 # 用于签名登录 cookie。
 # ⚠️ BUG-5 修复：缺失不再随机生成（每次重启所有用户被静默登出），启动即报错。

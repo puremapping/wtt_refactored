@@ -440,3 +440,88 @@
 .ev-online-link:hover {
   text-decoration: underline;
 }
+/* 009 信源反馈（防茧房）：反馈控件与「我的信源偏好」区块（仅作用于 .ev-fb-* / .ev-feedback-* / .ev-pref-label） */
+
+.ev-fb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ev-fb-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.6;
+  border-radius: 6px;
+  border: 1px solid #d8dee8;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+}
+
+.ev-fb-btn:hover {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.ev-fb-btn.ev-fb-active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.ev-pref-label {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ev-feedback-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.ev-feedback-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ev-feedback-summary-title {
+  font-weight: 600;
+  color: #111827;
+}
+
+.ev-feedback-empty {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ev-feedback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.ev-feedback-source {
+  color: #374151;
+  word-break: break-all;
+}
+
+.ev-feedback-dir {
+  color: #1d4ed8;
+}
+
+.ev-feedback-reason {
+  color: #6b7280;
+}

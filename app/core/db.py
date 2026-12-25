@@ -210,6 +210,20 @@ CREATE TABLE IF NOT EXISTS evidence_records (
     updated_at    TEXT NOT NULL,               -- 最近更新/写入时间（ISO，系统生成）
     UNIQUE (city, name, dimension, source_name, source_url, source_ref)
 );
+
+CREATE TABLE IF NOT EXISTS source_feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL,
+    source_key  TEXT NOT NULL,
+    source_kind TEXT NOT NULL DEFAULT '',
+    source_name TEXT NOT NULL DEFAULT '',
+    dimension   TEXT NOT NULL DEFAULT '*',
+    value       TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    UNIQUE (user_id, source_key, dimension)
+);
 """
 
 # 索引依赖 sessions.user_id，必须等 _migrate 补列之后再建

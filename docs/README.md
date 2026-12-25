@@ -25,6 +25,7 @@
 | `design/DESIGN-city-data-pack.md` | 城市官方数据包规范：目录与 manifest、三类 CSV 字段校验、错误码与 ValidationReport、离线统一导入与多城隔离 |
 | `design/DESIGN-source-evidence.md` | 多源证据模型与交叉验证规范：字段值域与 13 错误码、单表 upsert 原子导入、主客观交叉验证、只读 API/侧栏面板与模型喂料 |
 | `design/DESIGN-source-search.md` | 在线多源搜索与真实来源接入规范：Tavily 适配器与 `OnlineCitation` 9 键、可信度/结论确定性规则、6h 内存缓存与 5 降级码、`GET /api/evidence/search` + `POST /api/evidence/online-import`、`source_kind="web"` 在线证据映射、对话 `web_search` 闸门 G1–G7、前端联网区与 `wtt:chat-result` 事件 |
+| `design/DESIGN-source-feedback.md` | 信源反馈与优先级学习（防茧房）规范：信源键归一化与主体隔离、三态幂等反馈与原因白名单、半衰期有界权重公式、模型代表冲突覆盖与探索保底、4 个反馈/优先级操作与前端 6 纯函数及时间口径 |
 
 ## research/ — 调研
 
