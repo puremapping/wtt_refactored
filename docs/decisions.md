@@ -97,3 +97,17 @@
 **为什么**：曾尝试把 `spike_sse_stream/` 移进 `experiments/`，发现它 import 写死（`from spike_sse_stream.xxx`、`uvicorn spike_sse_stream.app`），移走即断，要改十几处引用。这暴露了本质——**搬目录不是转正**，提取增量才是。
 
 **被否**：把实验目录整体升格为生产目录。会带来大量路径修正，且实验代码与生产代码的职责本就不同。
+
+---
+
+## D-010 城市官方数据包标准与离线统一导入
+
+**决策**：接新城市统一采用仓库内静态数据包目录 `data/city-packs/<slug>/`（`manifest.json` + `attractions.csv`/`transport.csv`/`crowd_index.csv`），manifest 固定 `schema_version="1.0"` 与规范城市名（不带「市」后缀），每个数据集要么声明 `{file, source, retrieved_at}`（`retrieved_at` 不得用导入日冒充，推断依据写 `notes`），要么显式声明 `{missing: true, reason}`。提供纯文件级零 DB/网络/LLM 的 `validate_pack` 与单事务原子 upsert 的 `import_pack`（按 `(名称, 城市)` 关联三表、未提供坐标与空单元格保留原值、失败整体回滚、幂等、成功后 `cities.invalidate()`），只通过离线服务函数与 CLI（`python -m app.scripts.import_city_pack`，支持 `--check-only`）接入，不新增 HTTP 路由，不改 `/api/chat`、OpenAPI baseline 与 7 个前端入口。城市注册表继续从 `attractions.city` 派生，`resolve_city` 顺序为城市名完全匹配 → 城市名包含 → 区名（唯一城市才返回，多城同名区/同名简称歧义返回 `None`）→ 别名。规范全文见 `docs/design/DESIGN-city-data-pack.md`。
+
+**为什么**：此前接城市靠零散专用脚本（如 `import_chengdu.py`），来源/时间/缺失原因散落在脚本注释里，无统一机器校验，坏数据容易半截写库；多城同名行政区按列表首命中解析会静默串城。目录 + manifest + CSV 对齐既有三表 schema 与仓库官方 CSV 现状，纯 stdlib 即可解析和 diff，无需新依赖、新表或新路由；把来源可追溯、缺失不编造、原子回滚、多城隔离做成确定性代码约束（而非文档约定），新增城市才能零业务代码改动接入。默认离线且绝不触碰真实 `data/wtt.db`，保证可复算与安全测试。
+
+**被否**：
+- 每城专用脚本：继续为每座城写一套 Python 导入脚本与手工约定——无统一校验、无来源/缺失元数据约束，重复造轮子且质量不可控（旧脚本保留不删，新接入统一走数据包）。
+- 在线管理 HTTP 端点：新增 `POST /api/admin/city-packs/import` 之类的在线导入接口——导入是低频离线运维动作，在线化会带来 `ADMIN_TOKEN` 鉴权、限流、越权测试面与 OpenAPI baseline 变更，收益不抵成本。
+- 宽松城市名「市」后缀归一：校验/导入时自动把「成都市」去「市」或模糊匹配——属于隐式魔法，会掩盖真实城市错配；改由数据包制作者在生成时显式规范 `city` 与 `manifest.city`，行级不一致直接报 `city_mismatch`。
+- 区名歧义保持首命中：`resolve_city` 区名分支继续返回景区数排序后第一个命中城市——多城同名区（如两城都有「朝阳区」）会串到别的城市；改为唯一城市才返回、多城歧义返回 `None`，由用户显式给出城市名。

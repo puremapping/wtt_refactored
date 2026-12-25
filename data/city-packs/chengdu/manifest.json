@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "city": "成都",
+  "datasets": {
+    "attractions": {
+      "file": "attractions.csv",
+      "source": "四川省文化和旅游厅 A 级景区名录（仓库内 data/raw/chengdu_attractions.csv，提交 1b4f9ab）",
+      "retrieved_at": "2026-10-29",
+      "notes": "官方名录无坐标、票价与交通/人流数据；city 由源文件「成都市」规范为「成都」；retrieved_at 取原文件随仓库提交日期（commit 1b4f9ab，2026-10-29），原始下载时间未记录。"
+    },
+    "transport": {
+      "missing": true,
+      "reason": "成都市官方开放平台未公开景区交通数据集；第三方转载源不合规，不采集（与既有 import_chengdu.py 记录的成都数据缺口一致）。"
+    },
+    "crowd_index": {
+      "missing": true,
+      "reason": "成都市官方开放平台未公开景区人流/饱和指数数据集；第三方转载源不合规，不采集（与既有 import_chengdu.py 记录的成都数据缺口一致）。"
+    }
+  }
+}

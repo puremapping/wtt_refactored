@@ -103,7 +103,7 @@ def resolve_city(dest: str) -> Optional[str]:
     匹配顺序：
       1. 完全等于某城市名          「北京」→ 北京
       2. 城市名出现在文本里         「去北京玩」→ 北京
-      3. 命中了某城市的区名         「朝阳区」→ 北京
+      3. 命中了某城市的区名         「朝阳区」→ 北京（多城同名区/同简称歧义时返回 None）
       4. 特殊别名                   「首都」「京」→ 北京（见 CITY_ALIASES）
 
     ⚠️ 占位词（「未知」等）由调用方先清洗，这里不处理。
@@ -125,13 +125,19 @@ def resolve_city(dest: str) -> Optional[str]:
         if c in d:
             return c
 
-    # 3. 区名匹配
+    # 3. 区名匹配（多城同名区/同简称歧义返回 None，不猜首命中城市）
+    matched_cities = set()
     for c in list_cities():
         for dist in c["districts"]:
             # 去掉「区/县」后缀再比，兼容用户说「朝阳」而非「朝阳区」
             short = dist.rstrip("区县市")
             if dist in d or (short and short in d):
-                return c["city"]
+                matched_cities.add(c["city"])
+                break
+    if len(matched_cities) == 1:
+        return next(iter(matched_cities))
+    if len(matched_cities) >= 2:
+        return None
 
     # 4. 别名
     for alias, city in CITY_ALIASES.items():

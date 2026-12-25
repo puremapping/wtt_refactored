@@ -22,6 +22,7 @@
 | `design/NAVIGATION-AND-TAGS.md` | 导航与标签设计 |
 | `design/DEVELOPER-MODULE-MAP.md` | 开发者模块写者矩阵与契约清单：9 模块卡、写者矩阵、契约/不变量、三条轻量导航 |
 | `design/sse-streaming-design.md` | SSE 流式方案（6 步重构、契约变更） |
+| `design/DESIGN-city-data-pack.md` | 城市官方数据包规范：目录与 manifest、三类 CSV 字段校验、错误码与 ValidationReport、离线统一导入与多城隔离 |
 
 ## research/ — 调研
 
