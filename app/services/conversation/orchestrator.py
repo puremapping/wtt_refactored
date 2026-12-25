@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Optional
 
 from app.services import cities
+from app.services.conversation.correction_guard import guard_filtered_profile
 from app.services.conversation.models import Conversation
 from app.services.conversation.profile import (
     _all_user_text,
@@ -124,6 +125,11 @@ def chat(session_id: Optional[str], user_text: str,
             if not v:
                 continue
         filtered[k] = v
+    # FIX-B2：服务端确定性守卫（墓碑旧值 + origin 出发地证据），
+    # 仅过滤 new_profile，发生在证据过滤之后、_merge_profile 之前，
+    # 保持两次独立模型调用与「画像先合并再回复」时序不变。
+    filtered = guard_filtered_profile(
+        conv, filtered, user_text, user_text_all)
     conv.profile = _merge_profile(conv.profile, filtered)
 
     if extract_error:

@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import json
 import math
 from typing import Any
 
@@ -33,6 +34,7 @@ from wtt_core.profile import (
 )
 
 from app.services.conversation.known_info import build_known_info_view
+from app.services.conversation.models import VOID_KEY
 from app.services.conversation.profile import (
     _is_ready,
     _merge_profile,
@@ -314,15 +316,123 @@ def validate_corrections(corrections) -> tuple:
     return merge, clears, applied
 
 
+# ── 会话内失效值墓碑（FIX-B1）──
+# 存放于 `conv.profile["_void"]`，条目形如
+# ``{"field", "op", "old_value", "turn"}``。
+#
+# `old_value` 以 ASCII 转义的 JSON 字符串保存（无损可逆）：既可供 B2 守卫
+# 精确比对旧值，又避免已作废旧值以明文残留在原始 profile 序列化
+# （含 `save_session` 的 `motivations` 列与日志）中。外部/测试直接写入的
+# 明文旧值也可由 `decode_void_value` 兼容读取。
+
+
+def _encode_void_value(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+
+
+def decode_void_value(encoded: Any) -> Any:
+    """解码墓碑旧值；明文旧值（非 JSON）原样返回。"""
+    if not isinstance(encoded, str):
+        return encoded
+    try:
+        return json.loads(encoded)
+    except (ValueError, TypeError):
+        return encoded
+
+
+def void_entries(profile: dict) -> list:
+    """读取墓碑并返回解码后的 `(field, op, old_value, turn)` 条目列表。"""
+    raw = (profile or {}).get(VOID_KEY)
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        entry = dict(item)
+        if "old_value" in entry:
+            entry["old_value"] = decode_void_value(entry["old_value"])
+        out.append(entry)
+    return out
+
+
+def _normalized_void_key(field, op, encoded_or_plain) -> tuple:
+    """归一化既有墓碑条目的去重键：解码后重新编码，兼容明文旧值。"""
+    try:
+        return (field, op,
+                _encode_void_value(decode_void_value(encoded_or_plain)))
+    except (TypeError, ValueError):
+        return (field, op, repr(encoded_or_plain))
+
+
+def _build_void_entries(profile: dict, ops: list, old_profile: dict,
+                        merge: dict, turn: int) -> list:
+    """构造墓碑条目，按 `(field, op, old_value)` 归一化去重（保留首轮 turn）。
+
+    纯函数：不修改入参，返回可 JSON 序列化的条目列表，由调用方在
+    `conv.profile` 赋值前一次性写入，避免画像已改而墓碑写入失败的半写状态。
+    """
+    raw = profile.get(VOID_KEY)
+    entries = [dict(e) for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
+    # 既有条目的 `old_value` 已是编码串（或明文旧值），先解码再编码归一，
+    # 才能与新候选的单次编码键相等；首轮 turn 随既有条目保留，绝不覆盖。
+    seen = {
+        _normalized_void_key(e.get("field"), e.get("op"), e.get("old_value"))
+        for e in entries
+    }
+
+    for op_dict in ops:
+        field = op_dict.get("field")
+        op = op_dict.get("op")
+        had = field in old_profile
+        old = old_profile.get(field)
+
+        if op == "clear":
+            # 整字段清空：记录旧值（字段原本不存在时记 None 作为 clear 标记）
+            candidates = [old if had else None]
+        elif op == "replace":
+            new_val = merge.get(field)
+            candidates = [] if (not had or old == new_val) else [old]
+        elif op == "remove_value":
+            # 仅记录确实从旧列表删掉的项
+            cur = old if isinstance(old, list) else []
+            candidates = [x for x in merge.get(f"{field}_remove", [])
+                          if x in cur]
+        else:
+            continue
+
+        for old_val in candidates:
+            try:
+                encoded = _encode_void_value(old_val)
+            except (TypeError, ValueError):
+                # 不可 JSON 序列化旧值不记墓碑，避免半写；画像合并仍有效
+                continue
+            key = (field, op, encoded)
+            if key in seen:
+                continue
+            seen.add(key)
+            entries.append({
+                "field": field,
+                "op": op,
+                "old_value": encoded,
+                "turn": turn,
+            })
+    return entries
+
+
 def apply_profile_corrections(conv, batch) -> dict:
     """校验并合并一批纠正到 `conv.profile`（仅在全部通过后写入）。
 
     返回的 CorrectionResult 形状见 contracts K2 / data-model §5：
     ``ok/session_id/profile/summary/ready/turn/known_info/applied``。
 
-    不调用 LLM、不追加 messages/tool_calls、不触发行程生成。
+    成功写入时同步在 `conv.profile["_void"]` 记失效值墓碑；批次校验失败
+    则整批零写入（含墓碑）。不调用 LLM、不追加 messages/tool_calls、
+    不触发行程生成。
     """
     merge, clears, applied = validate_corrections(batch)
+    ops = _extract_ops(batch)
+    old_profile = dict(conv.profile)
 
     # 先按 clears 剔除旧值/撤回值，再经 _merge_profile 合并（原子）
     new_profile = dict(conv.profile)
@@ -333,6 +443,9 @@ def apply_profile_corrections(conv, batch) -> dict:
     # 直接 pop 失效（不在纠正端点调 LLM 重算），由后续聊天轮重新抽取。
     # 客户端仍不能直写 summary（EDITABLE_FIELDS 不含它）。
     new_profile.pop("summary", None)
+    # 墓碑在画像赋值前一次性构造完成；编码失败不抛错且绝不造成半写
+    new_profile[VOID_KEY] = _build_void_entries(
+        new_profile, ops, old_profile, merge, conv.turn)
     conv.profile = new_profile
     conv.ready = _is_ready(conv.profile)
 

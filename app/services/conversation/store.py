@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Optional
 
 from app.core.db import connect
-from app.services.conversation.models import Conversation
+from app.services.conversation.models import Conversation, VOID_KEY
 
 # ── 匿名会话：进程内存储，带 TTL ──
 # 设计：匿名不落库，刷新即丢；服务端只是暂存，避免一轮请求之间状态丢失
@@ -126,10 +126,16 @@ def load_session(session_id: str, user_id: str = None) -> Optional[Conversation]
     if not row:
         return None
     payload = json.loads(row["profile"] or "{}")
+    # 旧会话 JSON 缺 `_void`（或形态异常）时按默认空墓碑兼容读取；
+    # 不改 store 序列化结构（`save_session` 仍原样写 `conv.profile`）。
+    profile = payload.get("profile", {})
+    profile = dict(profile) if isinstance(profile, dict) else {}
+    if not isinstance(profile.get(VOID_KEY), list):
+        profile[VOID_KEY] = []
     return Conversation(
         session_id=row["id"],
         created_at=row["created_at"],
-        profile=payload.get("profile", {}),
+        profile=profile,
         messages=payload.get("messages", []),
         turn=payload.get("turn", 0),
         ready=payload.get("ready", False),

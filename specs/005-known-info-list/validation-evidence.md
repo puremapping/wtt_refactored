@@ -168,3 +168,58 @@
 - **密钥泄漏扫描**：命令 3 `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/secret_scan.py` → exit 0；扫描范围含上述全部脚本/日志/报告/响应与**本节**，逐项比对共享凭证各密钥值及赋值形态，`LEAK_HITS=0`、`LEAK_FREE=True`；扫描器不打印任何凭证值；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` 前后 absent。
 - **局限与边界**：仅 **1 个匿名会话、1 组首轮文本、4 次真实模型调用**的有限冒烟，**≠ 全量真实模型评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**（本次反而暴露其未覆盖的真实模型旧值复活风险）。本次未改产品代码、既有测试、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js`、`wtt_core/**`、`app/routers/chat.py`、`app/routers/me.py` 及 004 guidance/simulation/gate；未 commit/push、未派生代理、未 `git add -A`。
 
+---
+
+## 9. 方案 B 真实 GLM 回归（B3）
+
+- **任务书与批准**：用户 2026-12-25「批准 B1–B3 全部」；依据 `specs/005-known-info-list/dispatches/FIX-B3-prompt-and-real-glm.md` 与 `FIX-RESURRECTION-PLAN.md` §2 方案 B（B3）。在 B1（墓碑）与 B2（服务端确定性守卫）验收通过后的工作区上执行。
+- **prompt 暴露面改动**：`app/services/conversation/prompts.py` 的 `EXTRACT_PROMPT` 规则与 `_build_extract_messages` 改为：只把 `public_profile(conv.profile)`（权威公开画像，剔除 `_void` 等 `_` 内部键）交给模型，附解码后的「已作废旧值」纯文本声明（不含 `_void` 键/`op`/`field`/`turn`/编码串）；明确「当前画像为权威、历史中被纠正旧值作废、无新信息返回 `{}`、`origin` 仅在明确出发地时填」。真实下发给模型的抽取 prompt 暴露面经 `openai.resources.chat.completions.Completions.create` 拦截核对（chat2 与 variant 各 1 次）：`has_void_key=False`、`has_internal_key=False`、四项权威声明齐全。
+- **凭证与隔离**：共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env` 仅进程内注入 `GLM_API_KEY`/`SECRET_KEY`/`GLM_MODEL`；`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 指向 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/isolated.db`，`sqlite3.connect` 路径守卫记录 7 次连接全部指向该隔离库（或 `:memory:`）；`data/wtt.db` 运行前后均 **ABSENT**。失败即停、实际 0 失败/0 重试。
+
+### 9.1 真实调用统计与验证命令
+
+- **模型与次数**：`glm-4-flash`，上限 6 次，**实际 6 次**（主链路 4 次 + 改主意/出发地变体 2 次），失败 0 次；总耗时 **10.688s**。
+  - 逐次耗时（`Completions.create` 计数器）：#1 `chat1` 抽取 3.104s、#2 `chat1` 回复 2.790s、#3 `chat2` 抽取 1.256s、#4 `chat2` 回复 0.914s、#5 `variant` 抽取 1.371s、#6 `variant` 回复 1.030s。
+- **命令与结果**（逐条列出退出码 / 真实调用次数 / 耗时）：
+
+| # | 命令 | 退出码 | 结果 |
+|---|---|---|---|
+| 0 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/real_glm_b3.py --dry-run` | 0 | 逻辑预演，FakeLLM，**0 次真实调用**，0.066s；49 PASS / 0 FAIL，原 9 项 DIFF 消解 9/9 |
+| 1 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/real_glm_b3.py` | 0 | **6 次真实调用**、10.688s；**49 PASS / 0 FAIL**（含原 28 项硬判据全过 + 21 项 B3 增补）；**原 9 项 DIFF 全消（9/9）** |
+| 2 | `.venv/Scripts/python.exe -m pytest tests/test_extract_prompt_authority.py tests/test_correction_guard.py tests/test_correction_tombstone.py -o addopts="" -q` | 0 | **89 passed in 2.07s**（新增 13 项 prompt 权威/暴露面离线断言） |
+| 3 | `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q` | 0 | **1166 passed in 158.82s**（≥1077+） |
+| 4 | `node --test web/tests/walks.test.js` | 0 | **tests 16 / pass 16 / fail 0**（duration_ms 85.9551） |
+| 5 | `.venv/Scripts/python.exe -m pytest tests/test_openapi_contract.py tests/test_frontend_contract.py -o addopts="" -q` | 0 | **14 passed in 0.71s** |
+| 6 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/secret_scan.py` | 0 | 扫描 16 个文件 × 6 个密钥值，`leak_hits=[]`、`LEAK_FREE=True`；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` absent |
+
+### 9.2 原 9 项 DIFF 逐项结果（对齐 §8.1 / `real-glm-005/real_glm_report.json` 的 `diffs` 名称）
+
+| # | 原 DIFF 名称 | B3 实测结果 |
+|---|---|---|
+| 1 | 再对话 chat2_profile 不含旧值 西安 | **PASS（消解）**，`chat2_profile={"destination": "成都", "companions": "父母", "must_see": ["大雁塔"]}` |
+| 2 | 再对话 chat2_profile 不含旧值 兵马俑 | **PASS（消解）** |
+| 3 | 再对话 chat2_summary 不含旧值 兵马俑 | **PASS（消解）**，顶层 `summary="同伴：父母 · 必去：大雁塔"` |
+| 4 | 再对话 chat2_summary 不含旧值 8 小时 | **PASS（消解）** |
+| 5 | 再对话 conv_after_profile 不含旧值 西安 | **PASS（消解）**，公开字段无西安；仅 `_void` 内部墓碑保留 ASCII 转义旧值（设计如此，不进公开面/prompt） |
+| 6 | 再对话 conv_after_profile 不含旧值 兵马俑 | **PASS（消解）**，同上 |
+| 7 | 再对话画像目的地仍为成都 | **PASS（消解）**，`destination="成都"` |
+| 8 | 再对话画像时长仍为空 | **PASS（消解）**，`hours` 不存在 |
+| 9 | 再对话画像必去仍不含已删项 | **PASS（消解）**，`must_see=["大雁塔"]` |
+
+- 附加硬判据：`origin` 不在画像（`origin=None`）、`companions=父母` 未变、`GET /api/session/{sid}/known-info` 5 字段且无旧值、`/api/chat` 9 字段不变、STEP1/STEP2/STEP3/STEP4 全部 28 项原硬判据 + 21 项 B3 增补硬判据共 **49 PASS / 0 FAIL**。
+
+### 9.3 改主意 / 出发地变体与残留风险
+
+- **真实变体（#5/#6，2 次调用）**：在 STEP4 干净画像基础上本轮明确说「还是改去西安吧，从天津出发」。真实抽取与守卫后画像：`{"destination": "西安", "companions": "父母", "must_see": ["大雁塔"], "origin": "天津"}`，顶层摘要无旧值。证明明确改主意时墓碑正确解禁 `西安`，明确出发地时 `origin=天津` 正确写入，而旧值 `兵马俑`/`8 小时` 未误放、**未过度拦截**。
+- **实测差异 / 残留风险（如实记录，未改守卫或代码迎合）**：
+  1. B2 reviewer 提示的同轮启发式残留风险在离线确定性核对中**仍存在**：`_affirmative_remention("西安", "还是改去西安吧，8小时改成6小时") == False`（同轮后续分句含「改成」触发 `_LATER_REVOKE_MARKERS`，误拦 `西安`），而 `6小时` 解禁为 `True`。本包按任务书要求**不放宽 B2 守卫**，如需修复须另开任务书。
+  2. 本轮真实 `glm-4-flash` 首轮未输出 `primary`/`secondary`/`summary` 画像字段（与 §8 的另一轮真实输出及离线 `scripted_logic` 的 `primary`+`summary` 分组存在模型输出波动），属真实模型非确定性，与原 9 项旧值复活 DIFF 无关；STEP1/STEP2 硬判据仍全通过。
+  3. 会话内部 `conv.profile["_void"]` 按 B1 设计保留 ASCII 转义旧值用于确定性守卫，不暴露于 `public_profile`、`known_info`、`/api/chat` 响应或抽取 prompt。
+
+### 9.4 密钥扫描、工作区状态与局限
+
+- **密钥明文扫描**：`secret_scan.py` 对 `fix-b3/` 内全部脚本/日志/报告/隔离库、`validation-evidence.md`、`prompts.py`、`tests/test_extract_prompt_authority.py` 逐项比对共享凭证密钥值及赋值形态，结果 **`leak_hits=[]`、`LEAK_FREE=True`**，扫描器不打印凭证值；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` 运行前后 absent。
+- **写域**：仅 `app/services/conversation/prompts.py`、新增 `tests/test_extract_prompt_authority.py`、`specs/005-known-info-list/validation-evidence.md` 本节及 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/` 临时产物；未改 `_merge_profile`、B2 守卫、004 guidance/simulation/gate、`wtt_core/**`、`app/routers/chat.py`/`me.py`、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js` 既有断言；未 commit/push、未派生代理、未 `git add -A`。
+- **局限**：仅 **1 个匿名会话、1 组首轮文本、6 次真实模型调用（含 1 组变体）**的有限冒烟，**≠ 全量真实模型评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**；prompt 本身不能提供确定性保证，旧值不复活与 `origin` 防幻觉的确定性来自 B2 服务端守卫。
+
+
