@@ -232,6 +232,7 @@ async function send(text) {
 
   try {
     const d = await postJSON('/api/chat', { text: t, session_id: sessionId });
+    window.dispatchEvent(new CustomEvent('wtt:chat-result', { detail: d }));
 
     sessionId = d.session_id;
     removeTyping();

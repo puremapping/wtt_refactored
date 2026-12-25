@@ -1876,6 +1876,118 @@
           }
         }
       }
+    },
+    "/api/evidence/search": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Search Evidence",
+        "description": "联网搜索（带 TTL 缓存）；成功与降级均 200，参数非法 400，超限 429。",
+        "operationId": "search_evidence_api_evidence_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Max Results"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "0",
+              "title": "Refresh"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/online-import": {
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Import Online Evidence",
+        "description": "在线来源保存：JSON body → web_search.online_import；校验失败 400，成功 200。",
+        "operationId": "import_online_evidence_api_evidence_online_import_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

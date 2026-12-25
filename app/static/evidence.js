@@ -223,4 +223,496 @@
       initSourceEvidencePanel();
     }
   }
+
+  /* ==========================================================================
+   * 008 来源检索：联网查最新来源（K6 / data-model §2、§5.2、§8）
+   * 以下为纯追加，不改变 007 离线面板既有逻辑与导出。
+   * ========================================================================== */
+
+  var ONLINE_SEARCH_ENDPOINT = '/api/evidence/search';
+  var ONLINE_IMPORT_ENDPOINT = '/api/evidence/online-import';
+
+  var ONLINE_MAX_RESULTS = 5;
+
+  var ONLINE_CREDIBILITY_LABELS = {
+    high: '高可信',
+    medium: '中可信',
+    low: '低可信',
+  };
+
+  var ONLINE_IMPORT_INPUT_KEYS = [
+    'title',
+    'url',
+    'snippet',
+    'site_name',
+    'published_date',
+    'retrieved_at',
+  ];
+
+  function credibilityLabel(level) {
+    if (level === null || level === undefined) return '';
+    var key = String(level);
+    if (Object.prototype.hasOwnProperty.call(ONLINE_CREDIBILITY_LABELS, key)) {
+      return ONLINE_CREDIBILITY_LABELS[key];
+    }
+    return key;
+  }
+
+  function extractChatSearchQuery(detail) {
+    var toolCalls =
+      detail && typeof detail === 'object' && Array.isArray(detail.tool_calls)
+        ? detail.tool_calls
+        : [];
+    for (var i = 0; i < toolCalls.length; i += 1) {
+      var call = toolCalls[i];
+      if (!call || typeof call !== 'object') continue;
+      if (call.name !== 'web_search') continue;
+      var args = call.args && typeof call.args === 'object' ? call.args : null;
+      if (!args || typeof args.query !== 'string') continue;
+      var q = args.query.trim();
+      if (q) return q;
+    }
+    return '';
+  }
+
+  function formatOnlineTime(value) {
+    if (value === null || value === undefined) return '';
+    var s = String(value).trim();
+    if (!s) return '';
+    return s.replace('T', ' ');
+  }
+
+  function renderOnlineCitation(citation, index) {
+    var c = citation && typeof citation === 'object' ? citation : {};
+    var parts = [];
+
+    parts.push('<div class="ev-online-citation">');
+
+    parts.push('<div class="ev-online-citation-head">');
+    if (typeof index === 'number' && index > 0) {
+      parts.push('<span class="ev-online-index">' + escapeHtml(index) + '</span>');
+    }
+    parts.push('<span class="ev-online-title">' + escapeHtml(c.title) + '</span>');
+    var credText = credibilityLabel(c.credibility);
+    if (credText) {
+      var credKey = String(c.credibility || '').replace(/[^a-z_]/g, '');
+      parts.push(
+        '<span class="ev-online-cred ev-online-cred-' + credKey + '">' + escapeHtml(credText) + '</span>'
+      );
+    }
+    parts.push('</div>');
+
+    parts.push('<div class="ev-online-meta">');
+    if (c.site_name) {
+      parts.push('<span class="ev-online-site">' + escapeHtml(c.site_name) + '</span>');
+    }
+    var retrieved = formatOnlineTime(c.retrieved_at);
+    if (retrieved) {
+      parts.push('<span class="ev-online-retrieved">检索于 ' + escapeHtml(retrieved) + '</span>');
+    }
+    var published =
+      c.published_date === null || c.published_date === undefined
+        ? ''
+        : String(c.published_date).trim();
+    if (published) {
+      parts.push('<span class="ev-online-published">发布时间：' + escapeHtml(published) + '</span>');
+    }
+    parts.push('</div>');
+
+    if (c.credibility_reason) {
+      parts.push('<div class="ev-online-reason">可信度依据：' + escapeHtml(c.credibility_reason) + '</div>');
+    }
+
+    if (c.snippet) {
+      parts.push('<div class="ev-online-snippet">' + escapeHtml(c.snippet) + '</div>');
+    }
+
+    var matches = Array.isArray(c.rule_matches) ? c.rule_matches : [];
+    if (matches.length > 0) {
+      var ruleParts = matches
+        .map(function (m) {
+          var mm = m && typeof m === 'object' ? m : {};
+          var label = mm.dimension_label || mm.dimension || '';
+          var value = mm.value_label || mm.value || '';
+          if (!label && !value) return '';
+          return '<span class="ev-online-rule">' + escapeHtml(label) + '：' + escapeHtml(value) + '</span>';
+        })
+        .filter(Boolean);
+      if (ruleParts.length > 0) {
+        parts.push('<div class="ev-online-rules">' + ruleParts.join('') + '</div>');
+      }
+    }
+
+    var u = safeUrl(c.url);
+    if (u) {
+      parts.push(
+        '<a class="ev-online-link" href="' +
+          escapeHtml(u) +
+          '" target="_blank" rel="noopener noreferrer">查看原文</a>'
+      );
+    }
+
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  function renderOnlineResults(resp) {
+    var r = resp && typeof resp === 'object' ? resp : {};
+    var parts = [];
+
+    parts.push('<div class="ev-online-result">');
+
+    if (r.ok === false) {
+      var degraded = r.degraded && typeof r.degraded === 'object' ? r.degraded : {};
+      var msg = degraded.message || '在线搜索暂时不可用，请稍后再试';
+      parts.push('<div class="ev-online-degraded">' + escapeHtml(msg) + '</div>');
+      parts.push('</div>');
+      return parts.join('');
+    }
+
+    parts.push('<div class="ev-online-summary">');
+    if (r.from_cache === true) {
+      parts.push('<span class="ev-online-cache-badge">缓存结果</span>');
+    }
+    var retrieved = formatOnlineTime(r.retrieved_at);
+    if (retrieved) {
+      parts.push('<span class="ev-online-retrieved">检索于 ' + escapeHtml(retrieved) + '</span>');
+    }
+    parts.push('</div>');
+
+    var citations = Array.isArray(r.citations) ? r.citations : [];
+    if (citations.length === 0) {
+      parts.push('<div class="ev-online-empty">本次未搜到相关公开来源</div>');
+      parts.push('</div>');
+      return parts.join('');
+    }
+
+    parts.push(
+      '<div class="ev-online-citation-list">' +
+        citations
+          .map(function (c, i) {
+            return renderOnlineCitation(c, i + 1);
+          })
+          .join('') +
+        '</div>'
+    );
+    parts.push('</div>');
+    return parts.join('');
+  }
+
+  function describeOnlineError(data, fallback) {
+    var detail = data && typeof data === 'object' ? data.detail : null;
+    if (typeof detail === 'string' && detail.trim()) return detail.trim();
+    if (Array.isArray(detail) && detail.length > 0) {
+      var text = detail
+        .map(function (item) {
+          if (item && typeof item === 'object') {
+            var field = item.field ? String(item.field) : '';
+            var msg = item.message ? String(item.message) : '';
+            return [field, msg].filter(Boolean).join('：');
+          }
+          return String(item);
+        })
+        .filter(Boolean)
+        .join('；');
+      if (text) return text;
+    }
+    return fallback;
+  }
+
+  function toOnlineImportCitation(citation) {
+    var src = citation && typeof citation === 'object' ? citation : {};
+    var out = {};
+    ONLINE_IMPORT_INPUT_KEYS.forEach(function (key) {
+      var value = src[key];
+      out[key] = value === null || value === undefined ? '' : String(value);
+    });
+    return out;
+  }
+
+  var onlineSectionNode = null;
+  var onlineSearchController = null;
+  var chatResultListenerBound = false;
+
+  function buildOnlineSection() {
+    var section = document.createElement('div');
+    section.className = 'ev-online-section';
+
+    var heading = document.createElement('div');
+    heading.className = 'ev-online-heading';
+    heading.textContent = '联网查最新来源';
+    section.appendChild(heading);
+
+    var hint = document.createElement('div');
+    hint.className = 'ev-online-hint';
+    hint.textContent = '仅在点击「联网搜索」后才会发起查询（不会自动搜索）。';
+    section.appendChild(hint);
+
+    var queryInput = document.createElement('input');
+    queryInput.type = 'search';
+    queryInput.className = 'ev-online-input ev-online-query';
+    queryInput.placeholder = '查询关键词（如：宽窄巷子 门票 预约）';
+    queryInput.maxLength = 200;
+    section.appendChild(queryInput);
+
+    var cityInput = document.createElement('input');
+    cityInput.type = 'text';
+    cityInput.className = 'ev-online-input ev-online-city';
+    cityInput.placeholder = '城市（保存时必填，如：成都）';
+    cityInput.maxLength = 30;
+    section.appendChild(cityInput);
+
+    var nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'ev-online-input ev-online-name';
+    nameInput.placeholder = '景点/对象名（保存时必填，如：宽窄巷子）';
+    nameInput.maxLength = 100;
+    section.appendChild(nameInput);
+
+    var refreshLabel = document.createElement('label');
+    refreshLabel.className = 'ev-online-refresh';
+    var refreshBox = document.createElement('input');
+    refreshBox.type = 'checkbox';
+    refreshBox.className = 'ev-online-refresh-box';
+    refreshLabel.appendChild(refreshBox);
+    refreshLabel.appendChild(document.createTextNode('强制刷新（忽略缓存）'));
+    section.appendChild(refreshLabel);
+
+    var actions = document.createElement('div');
+    actions.className = 'ev-online-actions';
+    var searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'ev-online-btn ev-online-search-btn';
+    searchBtn.textContent = '联网搜索';
+    var saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'ev-online-btn ev-online-save-btn';
+    saveBtn.textContent = '保存可判定结论为证据';
+    saveBtn.disabled = true;
+    actions.appendChild(searchBtn);
+    actions.appendChild(saveBtn);
+    section.appendChild(actions);
+
+    var statusBox = document.createElement('div');
+    statusBox.className = 'ev-online-status';
+    section.appendChild(statusBox);
+
+    var resultsBox = document.createElement('div');
+    resultsBox.className = 'ev-online-results';
+    section.appendChild(resultsBox);
+
+    var lastResponse = null;
+
+    var setStatus = function (text, isError) {
+      statusBox.textContent = text || '';
+      statusBox.className = isError ? 'ev-online-status ev-online-status-error' : 'ev-online-status';
+    };
+
+    var currentCitations = function () {
+      if (!lastResponse || lastResponse.ok !== true) return [];
+      return Array.isArray(lastResponse.citations) ? lastResponse.citations : [];
+    };
+
+    var runSearch = function () {
+      var q = queryInput.value.trim();
+      if (!q) {
+        setStatus('请先填写查询关键词', true);
+        return;
+      }
+      var params = ['q=' + encodeURIComponent(q), 'max_results=' + ONLINE_MAX_RESULTS];
+      if (refreshBox.checked) params.push('refresh=1');
+      var url = ONLINE_SEARCH_ENDPOINT + '?' + params.join('&');
+
+      setStatus('联网搜索中…', false);
+      searchBtn.disabled = true;
+
+      fetch(url, { method: 'GET', credentials: 'include' })
+        .then(function (res) {
+          return res
+            .json()
+            .catch(function () {
+              return null;
+            })
+            .then(function (data) {
+              return { res: res, data: data };
+            });
+        })
+        .then(function (out) {
+          var res = out.res;
+          var data = out.data;
+          if (!res.ok) {
+            throw new Error(describeOnlineError(data, 'HTTP ' + res.status));
+          }
+          lastResponse = data && typeof data === 'object' ? data : null;
+          resultsBox.innerHTML = renderOnlineResults(lastResponse);
+          var citations = currentCitations();
+          saveBtn.disabled = citations.length === 0;
+          if (lastResponse && lastResponse.ok === false) {
+            setStatus('在线搜索暂不可用', true);
+          } else {
+            setStatus(
+              lastResponse && lastResponse.from_cache === true
+                ? '已获取联网结果（缓存）'
+                : '已获取联网结果',
+              false
+            );
+          }
+          searchBtn.disabled = false;
+        })
+        .catch(function (err) {
+          lastResponse = null;
+          resultsBox.innerHTML = '';
+          saveBtn.disabled = true;
+          setStatus(
+            '联网搜索失败：' + (err && err.message ? String(err.message) : '网络异常'),
+            true
+          );
+          searchBtn.disabled = false;
+        });
+    };
+
+    var runSave = function () {
+      var city = cityInput.value.trim();
+      var name = nameInput.value.trim();
+      if (!city || !name) {
+        setStatus('保存前请先填写城市和对象名', true);
+        return;
+      }
+      var citations = currentCitations();
+      if (citations.length === 0) {
+        setStatus('当前没有可保存的联网结果', true);
+        return;
+      }
+
+      var payload = {
+        city: city,
+        name: name,
+        citations: citations.map(toOnlineImportCitation),
+      };
+
+      setStatus('保存中…', false);
+      saveBtn.disabled = true;
+
+      fetch(ONLINE_IMPORT_ENDPOINT, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then(function (res) {
+          return res
+            .json()
+            .catch(function () {
+              return null;
+            })
+            .then(function (data) {
+              return { res: res, data: data };
+            });
+        })
+        .then(function (out) {
+          var res = out.res;
+          var data = out.data;
+          if (!res.ok) {
+            throw new Error(describeOnlineError(data, 'HTTP ' + res.status));
+          }
+          var r = data && typeof data === 'object' ? data : {};
+          var num = function (v) {
+            return typeof v === 'number' && isFinite(v) ? v : 0;
+          };
+          var summary =
+            '已保存：生成 ' +
+            num(r.count) +
+            ' 条证据（新增 ' +
+            num(r.inserted) +
+            ' / 更新 ' +
+            num(r.updated) +
+            ' / 未变 ' +
+            num(r.unchanged) +
+            '），跳过未判定 ' +
+            num(r.skipped_unmatched) +
+            ' 条';
+          setStatus(summary, false);
+          saveBtn.disabled = currentCitations().length === 0;
+          // 重新拉取 /api/evidence?limit=200 刷新交叉验证区（联网区节点由 MutationObserver 自动复位到顶部）
+          initSourceEvidencePanel();
+        })
+        .catch(function (err) {
+          setStatus('保存失败：' + (err && err.message ? String(err.message) : '网络异常'), true);
+          saveBtn.disabled = currentCitations().length === 0;
+        });
+    };
+
+    searchBtn.addEventListener('click', runSearch);
+    saveBtn.addEventListener('click', runSave);
+    queryInput.addEventListener('keydown', function (ev) {
+      if (ev && ev.key === 'Enter') {
+        ev.preventDefault();
+        runSearch();
+      }
+    });
+
+    onlineSearchController = {
+      searchWithQuery: function (query) {
+        queryInput.value = query;
+        runSearch();
+      },
+    };
+
+    return section;
+  }
+
+  function ensureOnlineSection(panel) {
+    if (!panel) return null;
+    if (!onlineSectionNode) {
+      onlineSectionNode = buildOnlineSection();
+    }
+    if (panel.firstChild !== onlineSectionNode) {
+      panel.insertBefore(onlineSectionNode, panel.firstChild || null);
+    }
+    return onlineSectionNode;
+  }
+
+  function handleChatResult(event) {
+    try {
+      var query = extractChatSearchQuery(event && event.detail);
+      if (!query) return;
+      // 面板尚未挂载时忽略（不发起查询，也不自动保存）
+      if (!onlineSearchController) return;
+      onlineSearchController.searchWithQuery(query);
+    } catch (err) {
+      // 事件联动失败不影响聊天与来源面板
+    }
+  }
+
+  function bindChatResultListener() {
+    if (chatResultListenerBound) return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('wtt:chat-result', handleChatResult);
+    chatResultListenerBound = true;
+  }
+
+  function initOnlineSearchPanel() {
+    bindChatResultListener();
+    try {
+      var panel = document.getElementById('source-evidence-panel');
+      if (!panel) return;
+      ensureOnlineSection(panel);
+      if (typeof MutationObserver === 'undefined') return;
+      // 007 离线面板在加载/刷新时会重写 panel.innerHTML，这里把联网区节点重新挂回顶部
+      var observer = new MutationObserver(function () {
+        ensureOnlineSection(panel);
+      });
+      observer.observe(panel, { childList: true });
+    } catch (err) {
+      // 联网区挂载失败不影响 007 离线来源面板
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initOnlineSearchPanel, { once: true });
+    } else {
+      initOnlineSearchPanel();
+    }
+  }
 })();

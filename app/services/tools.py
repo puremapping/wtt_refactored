@@ -88,16 +88,54 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": (
+                "仅在用户问时效性/事实性外部信息时调用："
+                "现在/目前/最新/近期/最近/预约/门票/票价/多少钱/"
+                "开放时间/营业时间/开门/关门/暂停/关闭/公告/评价/口碑等；"
+                "query 用简短中文，包含城市/景点名 + 想查的事项（≤200 字）。\n\n"
+                "**不要调用的情况：**\n"
+                "- 闲聊、感叹、打招呼\n"
+                "- 用户只是在描述需求\n"
+                "- 要求排行程、生成/修改行程（用行程工具）\n"
+                "- 已有本地数据可直接回答的常识性问题\n\n"
+                "判断不准时**不要调用**。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "简短中文搜索词，包含城市/景点名与想查的事项，≤200 字"
+                        ),
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
 ]
 
 
-def get_tools(has_itinerary: bool = False):
+def get_tools(has_itinerary: bool = False,
+              allow_web_search: bool = False):
     """返回可用的工具集
 
     has_itinerary：当前是否已有行程。有行程时 propose_modify 才有意义。
+    allow_web_search：是否允许联网搜索（G1：由调用方按开关判定）。
+      默认 False —— 返回值与改动前逐项一致（不含 web_search）。
     """
-    if has_itinerary:
-        return TOOLS
-    # 没有行程时不给 propose_modify —— 从工具层面杜绝误调用
-    return [t for t in TOOLS
-            if t["function"]["name"] != "propose_modify_itinerary"]
+    tools = [t for t in TOOLS
+             if t["function"]["name"] != "web_search"]
+    if not has_itinerary:
+        # 没有行程时不给 propose_modify —— 从工具层面杜绝误调用
+        tools = [t for t in tools
+                 if t["function"]["name"] != "propose_modify_itinerary"]
+    if allow_web_search:
+        tools = tools + [t for t in TOOLS
+                         if t["function"]["name"] == "web_search"]
+    return tools

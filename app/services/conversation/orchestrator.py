@@ -149,6 +149,10 @@ def chat(session_id: Optional[str], user_text: str,
             ready=conv.ready, strategy_mode="guided")
 
     # 6. 生成回复（独立调用，带 tools，可能返回 tool_calls）
+    # G1：是否提供/放行 web_search —— 延迟/局部导入避免循环依赖，
+    #     动态读 config.TAVILY_API_KEY，便于按开关切换。
+    from app.services import web_search as web_search_svc
+    allow_web_search = web_search_svc.can_use_search()
     reply = ""
     tool_calls = []
     try:
@@ -156,7 +160,8 @@ def chat(session_id: Optional[str], user_text: str,
             _build_reply_messages(conv, itinerary=current_itinerary,
                                   guidance=guidance_decision),
             temperature=0.6,
-            tools=get_tools(has_itinerary=bool(current_itinerary)),
+            tools=get_tools(has_itinerary=bool(current_itinerary),
+                            allow_web_search=allow_web_search),
         )
         reply = (msg.content or "").strip().strip('"').strip("'").strip()
         if getattr(msg, "tool_calls", None):
@@ -179,7 +184,8 @@ def chat(session_id: Optional[str], user_text: str,
     # 服务端校验 tool_calls（防误触发）
     has_itin = bool(current_itinerary)
     _raw_count = len(tool_calls)
-    tool_calls = _sanitize_tool_calls(tool_calls, user_text, has_itin)
+    tool_calls = _sanitize_tool_calls(
+        tool_calls, user_text, has_itin, allow_web_search=allow_web_search)
     # ⚠️ 关键补救：模型本打算调工具（所以没写正文），但服务端把工具拦掉了
     #    → 此刻 reply 和 tool_calls 双空，用户会收到空洞兜底。
     #    正确做法：**重新让模型用文字回答**（去掉 tools 再问一次），
@@ -236,7 +242,8 @@ def chat(session_id: Optional[str], user_text: str,
 
     # ⚠️ 数据边界拦截：只有数据覆盖的城市
     if blocked:
-        tool_calls = [t for t in tool_calls if t["name"] != "generate_itinerary"]
+        tool_calls = [t for t in tool_calls
+                      if t["name"] not in ("generate_itinerary", "web_search")]
         supported = cities.supported_description()
         if not any(c in reply for c in cities.city_names()):
             reply = (f"我目前只有**{supported}**的景点数据，"

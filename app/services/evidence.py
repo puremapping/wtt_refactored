@@ -46,6 +46,7 @@ DIMENSIONS = {
 
 EVIDENCE_TYPES = {"objective": "客观事实", "subjective": "主观观点"}
 SOURCE_KINDS = {"official": "官方来源", "manual": "人工整理", "demo": "演示样本"}
+SOURCE_KINDS["web"] = "在线检索"
 TIME_BASES = {"published": "发布时间", "collected": "采集整理时间", "effective": "生效时间"}
 CREDIBILITIES = {"high": "高", "medium": "中", "low": "低"}
 

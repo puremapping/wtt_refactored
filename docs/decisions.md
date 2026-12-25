@@ -125,3 +125,18 @@
 - 改 `/api/chat` 塞证据字段：在 `/api/chat` 响应里加 `evidence` 字段——破坏 004/005 冻结的 `/api/chat` 契约与 OpenAPI baseline，迫使改 `routers/chat.py` 与 `app.js` 主循环，回归面大。
 - 在线 HTTP 导入写端点：新增 `POST /api/evidence/import` 等在线导入接口——低频治理动作却要承担写鉴权、限流、CSRF 与演示数据被在线灌库的安全风险，收益不抵成本。
 - 主客观混判冲突：把客观证据与主观评价放进同一池子判冲突、或只返回一个合并 `winner` 值——会把「票价客观一致、体验主观分歧」误标为事实冲突，或把客观冲突静默二选一、抹掉冲突方来源。
+
+---
+
+## D-012 在线来源走正规搜索 API 服务端代调、确定性规则判结论、对话工具四道闸
+
+**决策**：008「在线多源搜索与真实来源接入」由服务端经可替换适配器（默认 `TavilyProvider`，`POST {TAVILY_BASE_URL}/search`，`search_depth="basic"`、不取 `answer`/`raw_content`）按需调用正规搜索 API，结果规范化为固定 9 键 `OnlineCitation`（`title`/`url`/`snippet`/`site_name`/`published_date`/`retrieved_at`/`credibility`/`credibility_reason`/`rule_matches`），按去 fragment 的 URL 去重、最多 `max_results` 条；可信度按域名/AI 标识/低质站点表确定性分级（`gov` 域名→`high`、AI 标识或 `bk.taobao.com`→`low`、其余 `medium`，四理由标签公开可解释），客观结论只由两条确定性正则规则产出（`ticket_free` 的 FREE_RE/PAID_RE 歧义不判、`level` 唯一 1A–5A），不用 LLM。查询结果走进程内短 TTL 缓存（键 `(query.strip(), max_results)`、默认 21600 秒、`refresh=1` 强制刷新、失败不缓存），响应固定 7 键 `ok/query/from_cache/retrieved_at/expires_at/citations/degraded`，降级固定 5 码 `not_configured/timeout/rate_limited/upstream_error/invalid_response` 与固定中文短句（无上游原文、无 Key），上游重试 ≤1 次；未配置 `TAVILY_API_KEY` 时零网络调用且不阻塞启动。HTTP 只新增两条：`GET /api/evidence/search`（参数手动校验 400、限流 429、成功与降级都 200）与 `POST /api/evidence/online-import`（服务端只采信 6 个输入键并重算可信度/规则、返回 7 键结果 `count == inserted+updated+unchanged` 与 `skipped_unmatched`），在线来源以 `source_kind="web"`（`SOURCE_KINDS` 新增「在线检索」）、`is_demo=false`、`evidence_type="objective"`、`time_basis` 取 `published`/`collected` 复用 007 `evidence_records` 并按 URL 幂等。对话助手 `web_search` 工具只在 Key 非空时给模型，经服务端 G1–G7 闸门（可用性、时效意图关键词表、query ≤200、每轮 1 次、`blocked` 过滤、每会话 3 次/每用户每日 20 次、缓存优先），**不新增第三次模型调用**，`/api/chat` 9 字段不变，`tool_calls` 项为 `{"name":"web_search","args":{"query":...}}`，前端经 `wtt:chat-result` 事件联动面板（`app.js` 仅 1 行）。前端联网区双路径 `evidence.js/css`，导出 `credibilityLabel/renderOnlineCitation/renderOnlineResults/extractChatSearchQuery`，全部转义 + `safeUrl` + `rel="noopener noreferrer"`。规范全文见 `docs/design/DESIGN-source-search.md`。
+
+**为什么**：实时性只能来自正规搜索 API——实测后端直连携程 302 到验证页、小红书可读但不稳定，而搜索 API 自带的摘要已含票价/预约/点评信息；服务端代调让 Key 不进浏览器，并可统一做缓存、限流、重试、降级与脱敏。可信度与结论规则必须确定性、可解释、可复算：域名/AI 标识是公开可见特征，歧义不判是防止把规则误抽变成 007 的假冲突；只让能明确判定的客观结论入库，未命中规则只展示不入库，避免脏证据污染交叉验证。内存 6h 缓存 + 失败不缓存既省配额又不把一次故障放大成 TTL 内的持续错误，不落 DB/文件避免「陈旧快照」回潮。对话侧四道闸由代码做（宪法 II：prompt 是建议、代码才是约束），模型乱调也烧不到配额；不加第三次模型调用保住 004/005「两次独立模型调用」不变量与既有调用计数测试，用「服务端执行 + 面板展示真实来源 + 兜底话术」在零额外模型成本下闭环；`app.js` 仅 1 行事件派发让 007 的 `app.js` 不含 `source-evidence-panel` 契约测试继续成立。未配置 Key 时优雅降级而不阻塞启动，保证 CI 与无 Key 环境全绿。
+
+**被否**：
+- 静态快照会腐烂：把搜索结果做成离线快照/定时全量抓取预热——快照随时间失效，完全丧失搜索的意义，且滑向「陈旧快照冒充实时结果」。
+- 后端硬抓平台页：后端 `httpx` 直抓携程/小红书等平台页取正文——实测 302 验证页、稳定性差，绕过反爬合规风险高，且违反「不抓整页全文/不绕过验证页」边界；只用搜索 API 摘要。
+- 前端直连暴露 Key：浏览器直接调 Tavily——Key 暴露在前端、无法服务端缓存/限流/脱敏，也绕开预算闸门。
+- 加第三次 LLM 调用合成回答：把搜索结果塞回 prompt 再生成一次回复——破坏「抽取 + 回复」两次调用不变量、冲击既有调用计数与引导/模拟回归、增加延迟与费用。
+- LLM 判摘要结论：用 LLM 从摘要抽 `dimension`/`value` 或判冲突——增加模型成本与不确定性、不可复算、违背「默认不新增 LLM 调用」；改为确定性正则 + 歧义不判。

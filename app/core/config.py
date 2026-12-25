@@ -71,6 +71,18 @@ EMBEDDING_DIM = 1024
 # ---- 高德（按需查询，不做批量预热） ----
 AMAP_KEY = os.environ.get("AMAP_KEY", "")
 
+# ---- 在线搜索（Tavily，008 feature）----
+# 均带默认值、缺失不抛错；TAVILY_API_KEY 为空时由上层按"未配置"处理，不阻塞启动。
+TAVILY_API_KEY = os.environ.get("TAVILY_API_KEY", "")
+TAVILY_BASE_URL = os.environ.get("TAVILY_BASE_URL", "https://api.tavily.com")
+WEB_SEARCH_CACHE_TTL_SECONDS = int(os.environ.get("WEB_SEARCH_CACHE_TTL_SECONDS", "21600"))
+WEB_SEARCH_MAX_RESULTS = int(os.environ.get("WEB_SEARCH_MAX_RESULTS", "5"))
+WEB_SEARCH_TIMEOUT_SECONDS = float(os.environ.get("WEB_SEARCH_TIMEOUT_SECONDS", "10"))
+WEB_SEARCH_RATE_ANON_PER_MIN = int(os.environ.get("WEB_SEARCH_RATE_ANON_PER_MIN", "10"))
+WEB_SEARCH_RATE_USER_PER_MIN = int(os.environ.get("WEB_SEARCH_RATE_USER_PER_MIN", "30"))
+WEB_SEARCH_CHAT_PER_SESSION = int(os.environ.get("WEB_SEARCH_CHAT_PER_SESSION", "3"))
+WEB_SEARCH_CHAT_PER_USER_DAY = int(os.environ.get("WEB_SEARCH_CHAT_PER_USER_DAY", "20"))
+
 # ---- 认证 ----
 # 用于签名登录 cookie。
 # ⚠️ BUG-5 修复：缺失不再随机生成（每次重启所有用户被静默登出），启动即报错。

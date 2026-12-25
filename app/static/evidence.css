@@ -201,3 +201,242 @@
   color: #6b7280;
   word-break: break-all;
 }
+
+/* 008 来源检索：联网查最新来源子区（仅作用于 .ev-online-*） */
+
+.ev-online-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.ev-online-heading {
+  font-weight: 600;
+  color: #1e3a8a;
+}
+
+.ev-online-hint {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ev-online-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid #d8dee8;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2937;
+}
+
+.ev-online-refresh {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #374151;
+}
+
+.ev-online-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ev-online-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+}
+
+.ev-online-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ev-online-save-btn {
+  background: #fff;
+  color: #2563eb;
+}
+
+.ev-online-status {
+  font-size: 11px;
+  color: #374151;
+  word-break: break-word;
+}
+
+.ev-online-status-error {
+  color: #b91c1c;
+}
+
+.ev-online-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ev-online-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ev-online-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ev-online-cache-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.ev-online-degraded {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 12px;
+}
+
+.ev-online-empty {
+  padding: 6px 8px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.ev-online-citation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ev-online-citation {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+}
+
+.ev-online-citation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ev-online-index {
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10px;
+}
+
+.ev-online-title {
+  flex: 1 1 auto;
+  font-weight: 600;
+  color: #111827;
+  word-break: break-word;
+}
+
+.ev-online-cred {
+  flex-shrink: 0;
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.ev-online-cred-high {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.ev-online-cred-medium {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ev-online-cred-low {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.ev-online-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ev-online-site {
+  font-weight: 500;
+}
+
+.ev-online-reason {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #475569;
+}
+
+.ev-online-snippet {
+  margin-top: 2px;
+  color: #374151;
+  word-break: break-word;
+}
+
+.ev-online-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ev-online-rule {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #f8fafc;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.ev-online-link {
+  display: inline-block;
+  margin-top: 4px;
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.ev-online-link:hover {
+  text-decoration: underline;
+}

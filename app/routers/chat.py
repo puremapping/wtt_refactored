@@ -85,7 +85,7 @@ async def chat(request: Request, user=Depends(current_user_optional)):
         "summary": convo_svc.profile_summary(conv.profile),
         "turn": conv.turn,
         "ready": conv.ready,
-        "tool_calls": conv.tool_calls,
+        "tool_calls": list(conv.tool_calls),
         "logged_in": bool(uid),
     }
 
@@ -103,7 +103,8 @@ async def chat(request: Request, user=Depends(current_user_optional)):
         }
 
     # 处理工具调用
-    for tc in conv.tool_calls:
+    from app.services import web_search as web_search_svc
+    for tc in list(conv.tool_calls):
         name = tc.get("name")
         args = tc.get("args") or {}
 
@@ -128,6 +129,20 @@ async def chat(request: Request, user=Depends(current_user_optional)):
                 "target": args.get("target"),
                 "reason": args.get("reason"),
             }
+
+        elif name == "web_search":
+            # 对话预算闸门（每会话 / 登录用户每日）；超限直接移除该工具调用，
+            # 不触达上游、不报错。预算通过则缓存优先执行，任何异常都吞掉，
+            # 不影响回复与既有 9 字段响应结构。
+            if not web_search_svc.consume_chat_budget(sid, uid):
+                result["tool_calls"] = [t for t in result["tool_calls"]
+                                        if t is not tc]
+                continue
+            try:
+                web_search_svc.search_with_cache(
+                    args.get("query"), force_refresh=False)
+            except Exception:
+                pass
 
     return result
 
