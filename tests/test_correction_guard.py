@@ -2,8 +2,8 @@
 
 离线覆盖 `correction_guard.guard_filtered_profile`：
   - 入口剥离 `_` 键（防 LLM 输出 `_void` 污染墓碑）；
-  - 墓碑拦截标量/列表项/已 clear 字段，且 `op=="clear"`（含 `old_value is None`）
-    按字段级作废处理；
+  - 墓碑拦截标量/列表项，且 `op=="clear"` 只作废被清的旧值（`old_value is None`
+    时不封禁字段，允许新值写入）；
   - 仅本轮 `user_text` 明确肯定地重新提起该值才解禁，否定语境不误放；
   - `origin` 证据守卫基于全量历史用户原话 `user_text_all`；
   - 纯函数确定性、既有画像不污染、REAL-GLM-005 STEP4 真实抽取样本全拦；
@@ -136,27 +136,35 @@ def test_tombstone_clear_scalar_blocks_field_on_no_new_mention():
                for e in corr.void_entries(conv.profile))
 
 
-def test_tombstone_clear_field_level_blocks_even_new_value():
-    """clear 按字段级作废：本轮无明确提及时，同字段任何值都不得由抽取复活。"""
+# FIX-C1 明确授权更新的旧断言清单（B2「clear 按字段级作废」→「只作废被清旧值」）：
+# 1) 原 test_tombstone_clear_field_level_blocks_even_new_value：
+#    旧断言「hours clear 后 hours=6 新值也被拦」→ 新断言「hours=8 旧值不复活 且 hours=6 新值写入」。
+# 2) 原 test_tombstone_clear_null_marker_blocks_whole_field：
+#    旧断言「old_value=None 的 clear 仍封禁 hours=8」→ 新断言「old_value=None 无旧值可复活，hours 新值直接放行」。
+# 3) 原 test_tombstone_clear_list_blocks_all_old_items：
+#    旧断言「must_see clear 后全新列表也整字段被拦」→ 新断言「混合列表中旧项被剔除且新项保留，纯旧项列表不复活」。
+def test_tombstone_clear_blocks_old_value_but_allows_new_value():
+    """clear 只作废被清旧值：旧值 8 不复活，新值 6 正常写入。"""
     conv = _corrected_conv()
-    out = _run(conv, {"hours": 6})
-    assert "hours" not in out
+    assert _run(conv, {"hours": 8}) == {}
+    assert _run(conv, {"hours": 6}) == {"hours": 6}
 
 
-def test_tombstone_clear_null_marker_blocks_whole_field():
-    """old_value is None 的 clear 标记按字段级作废拦截。"""
+def test_tombstone_clear_null_marker_does_not_block_new_values():
+    """old_value is None 的 clear 无旧值可复活，不做字段封禁，新值直接放行。"""
     conv = _conv(profile={"destination": "成都"})
     corr.apply_profile_corrections(conv, {"corrections": [
         {"field": "hours", "op": "clear"}]})
     assert corr.void_entries(conv.profile)[0]["old_value"] is None
-    out = _run(conv, {"hours": 8})
-    assert "hours" not in out
+    assert _run(conv, {"hours": 8}) == {"hours": 8}
 
 
-def test_tombstone_clear_list_blocks_all_old_items():
+def test_tombstone_clear_list_blocks_old_items_but_allows_new_items():
+    """clear 列表只剔除旧项，不封禁新项；全是旧项时不复活。"""
     conv = _corrected_conv([{"field": "must_see", "op": "clear"}])
-    out = _run(conv, {"must_see": ["宽窄巷子", "大熊猫基地", "武侯祠"]})
-    assert "must_see" not in out
+    out = _run(conv, {"must_see": ["大雁塔", "宽窄巷子", "兵马俑", "武侯祠"]})
+    assert out == {"must_see": ["宽窄巷子", "武侯祠"]}
+    assert _run(conv, {"must_see": ["大雁塔", "兵马俑"]}) == {}
 
 
 def test_tombstone_detect_plain_text_numeric_old_value():
@@ -551,3 +559,83 @@ def test_field_scoped_revoke_keeps_duration_negation_blocked():
     for text in ("8小时改成6小时", "不玩8小时了", "不是8小时", "8小时删了", "不去西安了"):
         filtered = {"destination": "西安"} if text == "不去西安了" else {"hours": 8}
         assert _run(conv, filtered, user_text=text) == {}, f"否定语境误放: {text}"
+
+
+# ── 12. FIX-C1：clear 只作废旧值 + 空撤回标记/origin 分句不连坐 ──
+
+def test_s04_change_mind_with_following_origin_clause_unblocks():
+    """S04 回归：「还是改去西安吧，从天津出发」解禁 destination=西安 且放行 origin=天津。"""
+    conv = _corrected_conv()  # destination 西安→成都 墓碑，old_value=西安
+    out = _run(conv, {"destination": "西安", "origin": "天津"},
+               user_text="还是改去西安吧，从天津出发")
+    assert out == {"destination": "西安", "origin": "天津"}
+
+
+def test_s10_clear_companions_allows_friend_and_blocks_old_parents():
+    """S10 回归：companions 被 clear（旧值父母）后，朋友可写入，父母无本轮重提仍被拦。"""
+    conv = _corrected_conv([{"field": "companions", "op": "clear"}])
+    assert corr.void_entries(conv.profile)[0]["old_value"] == "父母"
+    out = _run(conv, {"companions": "朋友", "hours": 5},
+               user_text="改成和朋友一起去，玩5小时")
+    assert out == {"companions": "朋友", "hours": 5}
+    assert _run(conv, {"companions": "父母"},
+                user_text="改成和朋友一起去，玩5小时") == {}
+    assert _run(conv, {"companions": "父母"}, user_text="继续聊聊") == {}
+
+
+def test_s10_clear_null_companions_r1_exact_case_allows_new_values():
+    """S10 真实 R1 细节：首轮未抽出 companions 导致 clear old_value=None，后续新值不被封。"""
+    conv = _conv(profile={"destination": "西安", "hours": 8},
+                 first_user="想去西安，玩8小时")
+    corr.apply_profile_corrections(conv, {"corrections": [
+        {"field": "companions", "op": "clear"},
+        {"field": "hours", "op": "clear"},
+    ]})
+    out = _run(conv, {"companions": "朋友", "hours": 5},
+               user_text="改成和朋友一起去，玩5小时")
+    assert out == {"companions": "朋友", "hours": 5}
+
+
+def test_clear_old_values_never_resurrect_without_affirmative_remention():
+    """clear 旧值本身（标量、列表项、数字串）在无本轮肯定重提时不复活。"""
+    conv = _corrected_conv([
+        {"field": "companions", "op": "clear"},
+        {"field": "hours", "op": "clear"},
+        {"field": "must_see", "op": "clear"},
+    ])
+    assert _run(conv, {"companions": "父母", "hours": 8,
+                       "must_see": ["兵马俑"]}) == {}
+    out = _run(conv, {"companions": "父母", "hours": 8,
+                      "must_see": ["大雁塔", "新景点"]},
+               user_text="还是和父母一起去吧")
+    assert out == {"companions": "父母", "must_see": ["新景点"]}
+
+
+def test_empty_revoke_scope_does_not_guilt_other_fields_or_rementions():
+    """后续分句无撤回/替换标记（_revoke_scopes 为空）时只按本字段就近否定判断，不整轮撤回。"""
+    conv = _corrected_conv()
+    # 纯数字时长后续分句「玩5小时」也不连坐列表项的肯定重提解禁
+    conv_list = _conv(profile={"must_see": ["兵马俑"]})
+    corr.apply_profile_corrections(conv_list, {"corrections": [
+        {"field": "must_see", "op": "remove_value", "value": "兵马俑"}]})
+    out = _run(conv_list, {"must_see": ["兵马俑"]},
+               user_text="还是想去兵马俑，玩5小时")
+    assert out == {"must_see": ["兵马俑"]}
+    # origin 类分句（从 X 出发 / X 是出发地）与 destination/hours/companions 无关
+    for origin_clause in ("从天津出发", "天津是出发地", "出发地是天津"):
+        out = _run(conv, {"destination": "西安", "hours": 8, "companions": "父母"},
+                   user_text=f"还是改去西安吧，{origin_clause}，玩8小时，还是和父母一起去")
+        assert out == {"destination": "西安", "hours": 8, "companions": "父母"}, \
+            f"origin 分句连坐误拦: {origin_clause}"
+
+
+def test_empty_revoke_scope_keeps_untargeted_revoke_and_overloose_blocked():
+    """空作用域修复不得放宽：未指明对象的撤回标记、防过松 4 反例与否定语境仍全部拦截。"""
+    conv = _corrected_conv([{"field": "destination", "op": "replace", "value": "成都"}])
+    assert _run(conv, {"destination": "西安"},
+                user_text="想去西安，后来删了") == {}
+    for text in ("我以前说去西安，现在改成成都", "之前定的是西安，后来删了",
+                 "想去西安，现在改成成都", "西安也去过，以成都为准",
+                 "不去西安了", "西安改成成都"):
+        assert _run(conv, {"destination": "西安"}, user_text=text) == {}, \
+            f"防过松/否定语境回退: {text}"

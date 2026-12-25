@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional, Union
 
@@ -107,17 +108,43 @@ _CORRECTION_MARKERS = (
     "不带", "换一个", "换别的", "改主意", "其实",
 )
 
-# 违规「纯目的地反问」识别（FR-003 典型话术）
+# 违规「纯目的地反问」识别（FR-003 典型话术；含 R2 真实模型措辞变体）
 _FORBIDDEN_DEST_PATTERNS = (
     "你想去哪个城市", "想去哪个城市", "想去哪座城市", "去哪个城市",
+    "哪个城市旅行", "哪座城市旅行",
     "你想去哪里玩", "想去哪里玩", "想去哪儿玩", "想去哪玩", "去哪里玩",
     "你想去哪里", "想去哪里", "想去哪儿", "想去哪", "目的地选哪",
+    "特别想去的城市", "特别想去的地方",
+    "有没有想去的城市", "有没有想去的地方",
 )
 
 # 有这些内容说明回复给了方向/候选 → 不算纯反问
 _DIRECTION_MARKERS = (
     "可以选", "可以走", "可以逛", "可以看", "或者", "还是", "比如",
     "推荐", "方向", "选项", "选一个", "更想", "要么", "先看", "先聊",
+)
+
+# 数据覆盖说明：按「触发词起点 → 下一个询问分句起点 / 句末标点」界定片段，
+# 不靠固定收尾词（兼容「这些城市的数据」「等 9 个城市」「这几个城市」等写法），
+# 也不在中文逗号/顿号处截断；候选结构由 _CANDIDATE_STRUCTURE_RE 守卫排除。
+_COVERAGE_CLAUSE_RE = re.compile(
+    r"(?:目前只有|目前支持|能查的只有|只有|仅有|只支持|仅支持|只能查|仅能查"
+    r"|支持的城市(?:包括|有)|覆盖的城市(?:包括|有))"
+    r"[^\n]*?"
+    r"(?=你想先|你更想|你想|请问|你要|去哪|哪个城市|哪个地方|哪一个"
+    r"|[。！？!?；;\n]|$)"
+)
+
+# 候选结构守卫：含这些词的片段是「二选一/可选/候选/推荐/选项」语义，
+# 不是纯数据覆盖声明（逗号衔接「覆盖声明 + 真候选」时保留整段，避免误吞候选）。
+_CANDIDATE_STRUCTURE_RE = re.compile(
+    r"可选|二选一|二挑一|候选|选择|挑选|还是|或者|推荐|可以选|选项"
+)
+
+# 剥离覆盖清单后用于豁免的明确选项/推荐引导：
+# 去掉「更想」「还是」——「你更想去哪个」本身只是开放式问句，不代表给了选项。
+_OPTION_GUIDANCE_MARKERS = tuple(
+    m for m in _DIRECTION_MARKERS if m not in ("更想", "还是")
 )
 
 # 多缺口连环问的关键词（collect_single_constraint 的单话题约束）
@@ -253,6 +280,25 @@ def _is_fact_question(user_text: str) -> bool:
     return t.endswith("？") or t.endswith("?")
 
 
+def _strip_coverage_clauses(reply: str) -> str:
+    """剥离数据覆盖声明片段，保留真正的城市候选表述。
+
+    片段范围 = 覆盖触发词起点到下一个询问分句起点（你想/请问/去哪/哪个城市…）
+    或句末标点之前；若片段命中「可选/二选一/候选」等候选结构守卫则原样保留。
+    被剥离片段替换为单个空格，避免前后文字误连产生新的城市名或短语。
+    """
+    if not reply:
+        return reply
+
+    def _replace(match) -> str:
+        segment = match.group(0)
+        if _CANDIDATE_STRUCTURE_RE.search(segment):
+            return segment
+        return " "
+
+    return _COVERAGE_CLAUSE_RE.sub(_replace, reply)
+
+
 def _is_pure_destination_question(reply: str) -> bool:
     """识别「只反问目的地、无候选/方向」的违规回复（FR-003）。
 
@@ -263,10 +309,15 @@ def _is_pure_destination_question(reply: str) -> bool:
         return False
     if not any(k in reply for k in _FORBIDDEN_DEST_PATTERNS):
         return False
-    # ≥2 个支持城市候选 → 不算纯反问
-    mentioned = [c for c in cities.city_names() if c in reply]
+    # ≥2 个支持城市候选 → 不算纯反问；但只出现在数据覆盖清单里的城市不算候选
+    outside = _strip_coverage_clauses(reply)
+    mentioned = [c for c in cities.city_names() if c in outside]
     if len(mentioned) >= 2:
         return False
+    if outside != reply:
+        # 存在覆盖清单时，只认清单之外明确的选项/推荐引导，
+        # 避免「只有 A、B、C 的数据，你更想去哪个」靠「更想」误豁免。
+        return not any(k in outside for k in _OPTION_GUIDANCE_MARKERS)
     # 有方向/选项内容 → 不算纯反问（动机回显不算方向，必须给具体选项）
     if any(k in reply for k in _DIRECTION_MARKERS):
         return False
@@ -438,14 +489,33 @@ def build_guidance_instructions(
 
 # ── 服务端确定性硬策略兜底（FR-003 / FR-005）──
 
+def _pure_destination_fallback(decision: GuidanceDecision) -> str:
+    """纯目的地反问的替换话术，保证非空。
+
+    confirm_and_propose 的默认 fallback 只是确认摘要，本身不含城市候选；
+    在覆盖清单冒充候选的反问下，保留原确认话术并拼接确定性城市候选话术，
+    使替换结果含 ≥2 个已支持城市，同时保留原 fallback 语义（兼容既有断言）。
+    """
+    fb = decision.fallback_text or ""
+    if decision.action == "confirm_and_propose":
+        m = re.search(r"这次是「([^」]+)」", fb)
+        city_fb = _city_fallback(m.group(1) if m else None)
+        return (fb + "\n" + city_fb).strip() if fb else city_fb
+    return fb or _city_fallback(None)
+
+
 def enforce_guidance(reply: str,
                      decision: Optional[GuidanceDecision]) -> str:
     """对模型回复做硬策略检查与确定性替换。
 
     规则（C3）：
+      - 非 guided 决策：原样透传（baseline 零影响）；
       - respect_explicit_command：绝不因策略纠偏压制（FR-004）；
       - 目的地开放 + 纯反问目的地、无候选/方向 → 替换为 decision.fallback_text
         （FR-003）；answer_user_question 轮同样不许拿纯反问当答案；
+      - offer_city_candidates 受目的地开放硬规则约束时：若仍在开放式追问
+        目的地（含「有没有特别想去的城市」等变体）而清单外支持城市 <2 个，
+        替换为城市候选 fallback_text；
       - 单话题动作 + 多缺口连环问 → 替换为单缺口话术；
       - 替换零模型调用；绝不返回空串（兜底回复非空，FR-005）。
     """
@@ -455,6 +525,9 @@ def enforce_guidance(reply: str,
     if not (reply or "").strip():
         return decision.fallback_text or "好的，我们继续。"
 
+    if decision.strategy_mode != "guided":
+        return reply
+
     # 明确执行指令优先：本轮回复不归策略管
     if decision.action == "respect_explicit_command":
         return reply
@@ -463,7 +536,23 @@ def enforce_guidance(reply: str,
     if ((decision.forbid_open_destination_question
          or decision.action == "answer_user_question")
             and _is_pure_destination_question(reply)):
-        return decision.fallback_text or reply
+        return _pure_destination_fallback(decision) or reply
+
+    # offer_city_candidates 候选兜底（触发边界收紧说明）：
+    # 不一刀切按「全文城市名 <2」替换 —— 否则会误伤模型确认旅行动机等
+    # 非目的地追问（如「想要通过旅行来放松一下吗？」），也不破坏 004 既有
+    # 关于合规回复不改写的语义。仅当：
+    #   ① 动作确为 offer_city_candidates；② 硬规则禁止开放目的地反问；
+    #   ③ 回复含开放目的地追问特征；④ 覆盖清单之外的支持城市 <2 个
+    # 同时成立才替换为 decision.fallback_text。
+    # 非目的地类泛化确认问句属于保留边界，不触发本条替换。
+    if (decision.action == "offer_city_candidates"
+            and decision.forbid_open_destination_question
+            and any(k in reply for k in _FORBIDDEN_DEST_PATTERNS)):
+        outside = _strip_coverage_clauses(reply)
+        mentioned = [c for c in cities.city_names() if c in outside]
+        if len(mentioned) < 2:
+            return decision.fallback_text or reply
 
     # 多缺口连环问 → 单缺口话术（C3）
     if decision.action in _SINGLE_TOPIC_ACTIONS and _asks_multiple_gaps(reply):

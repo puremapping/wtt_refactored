@@ -11,10 +11,12 @@
     防 LLM 输出 `_void` 污染墓碑；
   - 墓碑经 `corr.void_entries(conv.profile)` 读取解码后的旧值，并对
     `decode_void_value` 的数字串→int 兼容做类型归一化；
-  - `op == "clear"`（含 `old_value is None`）按字段级作废拦截；
-    `replace` 记整旧值、`remove_value` 记单列表项；
+  - `op == "clear"` 只作废 `old_value` 对应的旧值（`old_value is None` 时不封禁字段，
+    不拦截任何新值）；`replace` 记整旧值、`remove_value` 记单列表项；
   - 仅当本轮 `user_text` 明确肯定地重新提起该值才解禁（用户改主意），
     否定语境（「不去西安了」「不是成都」「不要兵马俑」）不触发解禁；
+    后续分句无撤回/替换标记（`_revoke_scopes` 为空集）或属于 `origin`
+    出发地分句时不连坐其他字段/旧值的合法解禁；
   - `origin` 基于全量历史用户原话 `user_text_all` 校验出发地证据，
     覆盖「从…出发 / 出发地 / 起点 / 成都出发 / 从…坐高铁」等口语表达。
 """
@@ -102,6 +104,12 @@ _ORIGIN_NEG_BEFORE = (
     "不是", "不从", "别从", "非", "不对", "错了", "取消", "删掉", "不算",
 )
 _ORIGIN_NEG_AFTER = ("不对", "错了", "不是出发地", "不是起点", "作废", "无效")
+# 明确属于 origin 的分句：「从/由 X 出发」「X 是/为出发地」「出发地是 X」
+_ORIGIN_CLAUSE_RE = re.compile(
+    r"[从由][^，,。；;！!？?]{0,12}?(?:出发|启程|动身|起飞)"
+    r"|[\u4e00-\u9fffA-Za-z]{1,12}(?:作为|是|为)(?:出发地|起点|始发地)"
+    r"|(?:出发地|起点|始发地)(?:是|为|在|：|:)?[\u4e00-\u9fffA-Za-z]{1,12}"
+)
 
 _CN_DIGITS = {
     "1": ("一",), "2": ("两", "二"), "3": ("三",), "4": ("四",),
@@ -153,24 +161,35 @@ def _clauses(text: Any) -> list:
 
 
 def _tombstone_rules(profile: dict) -> tuple:
-    """读取解码后的墓碑，汇总 (标量禁值, 列表禁项, 已 clear 字段)。"""
+    """读取解码后的墓碑，汇总 (标量禁值, 列表禁项)。
+
+    FIX-C1：clear 只作废被清的旧值本身（只拦等于 old_value 的候选），
+    old_value 为 None 时 keys 为空、不封禁字段。
+    对应 tests/test_correction_guard.py 明确授权更新的 3 处旧断言：
+      1. 原 test_tombstone_clear_field_level_blocks_even_new_value
+         → test_tombstone_clear_blocks_old_value_but_allows_new_value
+         （hours clear 后 8 不复活且 6 可写入）；
+      2. 原 test_tombstone_clear_null_marker_blocks_whole_field
+         → test_tombstone_clear_null_marker_does_not_block_new_values
+         （old_value=None 的 clear 不封禁 hours 新值）；
+      3. 原 test_tombstone_clear_list_blocks_all_old_items
+         → test_tombstone_clear_list_blocks_old_items_but_allows_new_items
+         （must_see clear 剔除旧项但放行新项）。
+    """
     scalar_banned: dict = {}
     list_banned: dict = {}
-    cleared_fields: set = set()
     for entry in corr.void_entries(profile):
         field = entry.get("field")
         op = entry.get("op")
         if not isinstance(field, str) or field not in PROFILE_FIELDS:
             continue
-        keys = _flatten_value_keys(entry.get("old_value"))
-        if op == "clear":
-            cleared_fields.add(field)      # 字段级作废（含 old_value is None）
-        elif op not in ("replace", "remove_value"):
+        if op not in ("replace", "remove_value", "clear"):
             continue
+        keys = _flatten_value_keys(entry.get("old_value"))
         if keys:
             scalar_banned.setdefault(field, set()).update(keys)
             list_banned.setdefault(field, set()).update(keys)
-    return scalar_banned, list_banned, cleared_fields
+    return scalar_banned, list_banned
 
 
 def _is_negated_mention(clause: str, value_text: str) -> bool:
@@ -206,7 +225,7 @@ def _scope_has_text_value(window: str) -> bool:
 
 
 def _revoke_scopes(later: str) -> frozenset:
-    """后续撤回分句的作用域：{"num"} / {"text"}；空集表示无明确作用对象（整轮撤回）。"""
+    """后续撤回分句的作用域：{"num"} / {"text"}；空集表示无带明确对象的撤回标记。"""
     scopes = set()
     for marker in _LATER_REVOKE_MARKERS:
         start = 0
@@ -223,18 +242,24 @@ def _revoke_scopes(later: str) -> frozenset:
             if _scope_has_text_value(window):
                 found.add("text")
             if not found:
-                return frozenset()   # 标记无明确作用对象：保守按整轮撤回
+                return frozenset()   # 标记无明确作用对象：由调用方保守处理
             scopes.update(found)
             start = idx + 1
     return frozenset(scopes)
+
+
+def _is_origin_clause(clause: str) -> bool:
+    """是否明确属于 origin（从…出发 / 出发地 / 起点）的分句。"""
+    return bool(_ORIGIN_CLAUSE_RE.search(clause))
 
 
 def _is_past_or_revoked(clause: str, clauses: list, index: int,
                         cand: str, field: str) -> bool:
     """复述旧话或同轮后续分句已替换/撤回 → 该分句不构成解禁。
 
-    FIX-B4：后续替换/撤回按字段域（数值/时长 vs 文本）或就近旧值判断，
-    改某字段的替换/撤回不连坐其他字段的合法改主意。
+    FIX-B4 / FIX-C1：后续替换/撤回按字段域（数值/时长 vs 文本）或就近旧值判断；
+    空撤回标记分句（_revoke_scopes 为空且无撤回标记）与 origin 分句不整轮连坐；
+    有撤回/替换标记但未指明对象（如「后来删了」）仍保守按撤回处理。
     """
     if any(marker in clause for marker in _PAST_REF_MARKERS):
         return True
@@ -248,8 +273,12 @@ def _is_past_or_revoked(clause: str, clauses: list, index: int,
             if any(_is_negated_mention(later, v) for v in hits):
                 return True
             continue
+        if field != "origin" and _is_origin_clause(later):
+            continue
         scopes = _revoke_scopes(later)
-        if not scopes or cand_scope in scopes:
+        if cand_scope in scopes:
+            return True
+        if not scopes and any(m in later for m in _LATER_REVOKE_MARKERS):
             return True
     return False
 
@@ -293,17 +322,17 @@ def _is_banned(field: str, value: Any, banned: dict) -> bool:
 
 def _allowed_value(field: str, value: Any, user_text: Any, rules: tuple) -> Any:
     """按墓碑规则过滤单个字段值；返回新值（新列表）或 None 表示整字段丢弃。"""
-    scalar_banned, list_banned, cleared_fields = rules
+    scalar_banned, list_banned = rules
     if isinstance(value, list):
         kept = []
         for item in value:
-            if field in cleared_fields or _is_banned(field, item, list_banned):
+            if _is_banned(field, item, list_banned):
                 if _affirmative_remention(item, user_text, field):
                     kept.append(item)
             else:
                 kept.append(item)
         return kept or None
-    if field in cleared_fields or _is_banned(field, value, scalar_banned):
+    if _is_banned(field, value, scalar_banned):
         if not _affirmative_remention(value, user_text, field):
             return None
     return value
