@@ -175,12 +175,54 @@ export function renderDimensionGroup(group, options) {
   return parts.join('');
 }
 
+// 行程卡只订阅已加载的公开元数据，不复制原文、不二次搜索。
+let evidenceVersion = 0;
+let snapshot = Object.freeze({ groups: Object.freeze([]), revision: 0 });
+const observers = new Set();
+
+export function watchPlaceEvidence(listener) {
+  observers.add(listener);
+  listener(snapshot);
+  return () => observers.delete(listener);
+}
+
+export function projectEvidence(groups, priorities) {
+  const summaries = groups.filter(Boolean).map(g => {
+    const key = [g.city || '', g.name || '', g.dimension || ''].join('|');
+    const selected = priorities[key];
+    const list = selected?.length ? selected : g.citations;
+    return {
+      city: g.city, name: g.name, dimension: g.dimension, dimension_label: g.dimension_label,
+      status: g.status, label: statusLabel(g.status),
+      citations: Array.isArray(list) ? list.filter(Boolean).map(c => ({
+        source_name: c.source_name, is_demo: !!(g.demo_only || c.is_demo), time_basis: c.time_basis,
+        evidence_time: c.evidence_time,
+      })) : [],
+    };
+  });
+  for (const group of summaries) {
+    group.citations.forEach(Object.freeze);
+    Object.freeze(group.citations);
+    Object.freeze(group);
+  }
+  return Object.freeze(summaries);
+}
+
+function publishEvidence(groups, priorities, reveal) {
+  snapshot = Object.freeze({
+    groups: projectEvidence(groups, priorities), revision: ++evidenceVersion, reveal,
+  });
+  for (const listener of observers) listener(snapshot);
+}
+
 function initSourceEvidencePanel() {
   try {
     const panel = document.getElementById('source-evidence-panel');
     if (!panel) return;
 
     bindFeedbackDelegation(panel);
+    publishEvidence([], {}, null);
+    const version = evidenceVersion;
     panel.innerHTML = '<div class="ev-loading">来源数据加载中…</div>';
 
     const evidenceReq = fetch('/api/evidence?limit=200', { method: 'GET', credentials: 'include' })
@@ -193,6 +235,7 @@ function initSourceEvidencePanel() {
 
     Promise.all([evidenceReq, fetchFeedbackList(), fetchPriorities()])
       .then((results) => {
+        if (version !== evidenceVersion) return;
         const data = results[0];
         const feedbackData = results[1];
         const prioritiesData = results[2];
@@ -255,8 +298,24 @@ function initSourceEvidencePanel() {
         panel.appendChild(summaryBox);
         panel.appendChild(listBox);
         renderFiltered();
+        publishEvidence(allGroups, priorityByKey, group => {
+          const index = allGroups.findIndex(g => g?.city === group.city &&
+            g.name === group.name && g.dimension === group.dimension);
+          if (index < 0) return;
+          const container = panel.closest('details');
+          if (container) container.open = true;
+          filterInput.value = '';
+          renderFiltered();
+          const row = listBox.children[index];
+          if (row) {
+            row.tabIndex = -1;
+            row.focus({ preventScroll: true });
+            row.scrollIntoView({ block: 'nearest' });
+          }
+        });
       })
       .catch((err) => {
+        if (version !== evidenceVersion) return;
         const msg = err && err.message ? String(err.message) : '网络异常';
         panel.innerHTML = `<div class="ev-error">来源数据加载失败：${escapeHtml(msg)}</div>`;
       });
