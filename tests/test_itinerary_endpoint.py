@@ -155,3 +155,45 @@ def test_generate_intent_accepts_natural_phrasing(text):
 def test_generate_intent_rejects_non_generate(text):
     from app.services.conversation.policies import _is_generate_intent
     assert _is_generate_intent(text) is False
+
+
+@pytest.mark.parametrize("url", ["/api/itinerary", "/api/chat"])
+def test_injected_routes_preserve_generation_contract(client, monkeypatch, url):
+    from unittest.mock import Mock
+
+    from app.services import itinerary_flow as flow
+    from app.services.route_estimate import RouteEstimator, RouteEstimate
+
+    provider = Mock()
+    provider.estimate.return_value = RouteEstimate(2500, 300, "fixture")
+    monkeypatch.setattr(flow, "route_estimator", RouteEstimator(provider))
+    response = client.post(url, json={"text": "北京帮我排一天的行程", "hours": 6})
+    assert response.status_code == 200
+    body = response.json()
+    plan = body["itinerary"] if url == "/api/chat" else body
+    stops = plan["stops"]
+    assert len(stops) >= 2
+    assert stops[1]["arrive"] == "10:20"
+    assert plan["total_distance_km"] == 2.5 * (len(stops) - 1)
+    assert "fixture" not in str(plan)
+    assert flow.load_itinerary(body["session_id"])["stops"] == stops
+
+
+def test_route_timeout_matches_unconfigured_endpoint(client, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.services import itinerary_flow as flow
+    from app.services.route_estimate import RouteEstimator
+
+    def generate():
+        return client.post("/api/itinerary", json={"hours": 6}).json()
+
+    baseline = generate()
+    provider = Mock()
+    provider.estimate.side_effect = TimeoutError()
+    monkeypatch.setattr(flow, "route_estimator", RouteEstimator(provider))
+    degraded = generate()
+    assert provider.estimate.called
+    assert set(degraded) == set(baseline)
+    for key in ("stops", "total_distance_km", "risks", "alternatives"):
+        assert degraded[key] == baseline[key]
