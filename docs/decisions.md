@@ -156,3 +156,21 @@
 - 改 `/api/evidence` 默认响应或 `agent_runtime.py`：直接在 `GET /api/evidence` 默认响应里替换/删减排好序的引用，或改 `agent_runtime.py` / `routers/chat.py` / `orchestrator.py` 把个性化权重塞进 `/api/chat` 默认 prompt——破坏 007 默认接口断言、冲击机构智能体 prompt 基线与 `/api/chat` 9 字段/两次模型调用不变量；改为 `weights` 可选参数中性短路 + 独立 `priority_citations`/`prompt_text` 预览接口。
 - 黑箱 ML 学习权重：引入机器学习/协同过滤模型或调 LLM 从反馈文本学习权重——不可解释、不可复算、违背默认零 LLM 调用与「不做不可解释的纯黑箱权重自学习」原则，规则参数无法公开核查。
 - 查询词改写凑规则命中率：为提升客观规则命中率在 009 顺手做查询词改写/多 query 扩展——改变搜索召回语义、放大 Tavily 配额消耗，混淆「偏好权重」与「搜索召回」两个独立问题；明确列为非目标留待后续独立评估。
+
+---
+
+## D-014 长期记忆采用候选确认制 + 四字段有界值域 + 按主体独立建表
+
+**决策**：010「长期记忆」只沉淀用户跨会话稳定偏好，采用**候选确认制**：从会话画像只读提取 `pace`（节奏偏好）/`companions`（常用同伴）/`interests`（兴趣点）/`avoid`（避免项）4 个字段的候选，经用户显式「记住」（confirm）后才写入长期记忆表，「不用了」（reject）仅置候选为 rejected 且同值不复活、绝不动已有记忆。值域有界：`pace` 限 `紧凑/适中/松散`、`companions` 限 `独自/情侣/父母/朋友/带娃`（非枚举标量提取时跳过不猜、确认/编辑时 400），`interests`/`avoid` 为 1–30 项、每项 1–60 字去重保序的字符串列表；敏感词表 `SENSITIVE_KEYWORDS` 做「候选提取跳过 + 确认/编辑写入 400」双闸保护。存储按登录主体隔离独立建表（候选表 9 列 / 记忆表 8 列（Memory 接口输出 9 键））：`memory_candidates`（`UNIQUE(user_id, session_id, field)`）与 `long_term_memories`（`UNIQUE(user_id, field)`），所有 SQL 强制 `user_id=?`；来源证据只截取 `role=="user"` 消息匹配位置前 10 字起 ≤60 字片段。HTTP 走独立 `app/routers/memories.py`（前缀 `/api/memories`，7 个操作占 4 个 OpenAPI path key，写限流 `MEMORY_RATE_USER_PER_MIN` 默认 60/分，POST/PUT 手动解析 JSON 返回 400 而非 422），前端只维护 `web/` 一套：独立 `web/src/memory-panel.js`（ESM，导出 6 个纯函数）与 `web/src/memory-panel.css` 在 `web/me.html` 加第 5 个 tab，`me.js` 零改动、7 入口不变；原 ESM/IIFE 双路径与两份 `me.html` 挂载属历史决策文字，已按 N2 甲回退/删除（`app/static/memory-panel.*` 已删除、`app/templates/me.html` 回退基线版本）。规范全文见 `docs/design/DESIGN-long-term-memory.md`。
+
+**N2 甲对齐补记（2026-12-26）**：与 004–009 一致，010 前端只维护 `web/` Vite 一套；回落目录已回退/删除，不再维护第二套前端实现与静态契约断言。
+
+**为什么**：会话画像属于「这一次旅行」，长期记忆属于「这个人跨会话的稳定偏好」，候选确认制把「AI 推断」与「用户认可的事实」隔开，符合 FR「不把推断/模糊值当事实」与用户掌控感；四字段与枚举/有界值域保证记忆跨会话可精确比较（同值去重、异值 `kind="update"` 提示更新、确认前不覆盖），非枚举跳过不造近义词垃圾。敏感双闸与 ≤60 字证据片段在最小化隐私暴露的同时可解释「哪句话让系统以为你偏好这个」，且明确子串词表不放宽泛单字防误伤「古建筑/博物馆」类兴趣。按 `user_id` 独立建表 + 三态幂等（重复 confirm 同值不改 `updated_at`、rejected 同值不复活）保证重启后拒绝记录仍在、状态可追溯；独立路由与独立面板脚本保护 `/api/chat` 9 字段、两次模型调用、旅游回忆 `/api/me/memories`、`me.js` 与 7 入口契约零回归，OpenAPI baseline 仅 additive +4 path 且 `components` 不变。
+
+**被否**（6 项）：
+- 自动写入 `sessions.profile` / 自动写入长期记忆（免确认直接落库）：从对话抽取后直接覆盖记忆或画像——推断错误与一次性偏好会被当成事实永久保存，用户失去掌控与纠错入口；必须经候选显式 confirm。
+- 一次性参数全纳入：把 `destination`/`origin`/`hours`/`primary`/`secondary`/`must_see` 等本次旅行动机与参数一并纳入长期记忆——这次去成都、下次去海边属正常变化，混进长期记忆会污染跨会话稳定性；只保留 4 个稳定偏好字段。
+- 自由文本标量强行映射枚举：允许 `pace="慢"`、`companions="和爸妈一起"` 自由文本入库，或用模糊规则/词表硬映射成枚举——近义词并存导致同值比较与「更新偏好」判定失真、硬猜映射造词违背原意；非枚举提取时跳过、写入时 400。
+- localStorage 存长期记忆：把长期记忆只存在浏览器 `localStorage`（或匿名/本地缓存持久化）——换设备/换浏览器/清缓存即丢失、无法按登录主体跨会话同步，且匿名落库/本地持久化边界混乱；只存服务端两张表并按 `user_id` 隔离。
+- LLM 抽取候选：调 LLM 从对话历史抽取长期记忆候选或判敏感/判更新——引入额外模型调用与费用、输出不可复算、违背默认 100% 离线与零 LLM 契约，且敏感判断不可靠；改从已抽取画像确定性筛选 + 固定敏感词子串双闸。
+- 回写会话画像：确认或编辑长期记忆时顺手回写 `sessions.profile`——混淆「这一次会话历史画像」与「跨会话长期记忆」边界，破坏 005 known-info/会话纠正语义与「记忆操作前后 `sessions.profile` 文本不变」断言；`sessions` 只经 `load_session_for_actor` 只读加载。

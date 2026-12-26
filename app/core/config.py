@@ -93,6 +93,9 @@ SOURCE_FEEDBACK_ANON_MAX_ENTRIES = int(os.environ.get("SOURCE_FEEDBACK_ANON_MAX_
 SOURCE_FEEDBACK_RATE_ANON_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_ANON_PER_MIN", "20"))
 SOURCE_FEEDBACK_RATE_USER_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_USER_PER_MIN", "60"))
 
+# ---- 长期记忆候选确认（010 feature）----
+MEMORY_RATE_USER_PER_MIN = int(os.environ.get("MEMORY_RATE_USER_PER_MIN", "60"))
+
 # ---- 认证 ----
 # 用于签名登录 cookie。
 # ⚠️ BUG-5 修复：缺失不再随机生成（每次重启所有用户被静默登出），启动即报错。

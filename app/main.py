@@ -26,6 +26,7 @@ from app.routers import (
     posts,
     session_profile,
 )
+from app.routers import memories
 from app.services import conversation as convo_svc
 
 
@@ -65,3 +66,4 @@ for r in (pages.router, auth.router, chat.router, itinerary.router,
           history.router, analytics.router, posts.router, me.router,
           agents.router, session_profile.router, evidence.router):
     app.include_router(r)
+app.include_router(memories.router)

@@ -1,0 +1,99 @@
+/* 长期记忆面板样式（与 app/static/memory-panel.css 保持一致） */
+.ltm-card h4 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+
+.ltm-extract {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.ltm-extract input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 160px;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+
+.ltm-item,
+.ltm-cand {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e6e6e6;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ltm-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ltm-value {
+  margin-left: 4px;
+}
+
+.ltm-kind {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 12px;
+  border-radius: 4px;
+  background: #eef4ff;
+  color: #3457b2;
+}
+
+.ltm-meta {
+  font-size: 12px;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.ltm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ltm-edit-input,
+.ltm-cand-input {
+  flex: 1 1 220px;
+  min-width: 140px;
+  padding: 5px 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+
+.ltm-actions button {
+  padding: 5px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fafafa;
+  cursor: pointer;
+}
+
+.ltm-actions button[data-cand-act="confirm"],
+.ltm-actions button[data-mem-edit] {
+  border-color: #2f6fed;
+  color: #2f6fed;
+  background: #f5f8ff;
+}
+
+.ltm-empty {
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.ltm-clear-row {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #eee;
+}
