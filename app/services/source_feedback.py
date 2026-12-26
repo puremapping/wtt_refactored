@@ -339,6 +339,23 @@ def _purge_expired_locked(now) -> None:
         del _ANON_STORE[key]
 
 
+def _anon_max_entries() -> int:
+    """匿名存储容量上限（至少 1，避免配置成 0 导致无法写入）。"""
+    try:
+        value = int(getattr(config, "SOURCE_FEEDBACK_ANON_MAX_ENTRIES", 5000))
+    except (TypeError, ValueError):
+        value = 5000
+    return max(1, value)
+
+
+def _enforce_anon_capacity_locked() -> None:
+    """为即将写入的新条目腾位：先清过期项，仍满则按最早 expires_at 淘汰。"""
+    max_entries = _anon_max_entries()
+    while len(_ANON_STORE) >= max_entries:
+        victim = min(_ANON_STORE.items(), key=lambda kv: kv[1]["expires_at"])[0]
+        del _ANON_STORE[victim]
+
+
 def _anon_rows_locked(subject_id, source_key=None) -> list:
     rows = []
     for (sid, sk, _dim), row in _ANON_STORE.items():
@@ -424,6 +441,7 @@ def submit_feedback(
                 return _clear_item(sk, skind, sname, dimension)
             existing = _ANON_STORE.get(key)
             if existing is None:
+                _enforce_anon_capacity_locked()
                 row = {
                     "source_key": sk,
                     "source_kind": skind,

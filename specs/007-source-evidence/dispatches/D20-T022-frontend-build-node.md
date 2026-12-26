@@ -7,7 +7,7 @@
 ## 写域
 
 - 不修改仓库 tracked 源文件；`web/dist/` 是 `.gitignore` 忽略构建产物，允许生成/更新。
-- 日志写到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish-fe/`；不 `git add/commit/push`。
+- 日志写到 `[LOCAL_TMP]/opencode/evidence-polish-fe/`；不 `git add/commit/push`。
 - 并行有其他只读验证任务在跑，不碰其文件；本任务**不要**重复跑全量 pytest（避免与 D19 抢资源），只跑下面的 node 与 build。
 
 ## 执行内容

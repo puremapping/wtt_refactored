@@ -5,10 +5,10 @@
 - **执行模式**：全程离线；零真实 LLM、零网络、零真实 `data/wtt.db` 副作用；未 commit/push、未派生代理。
 - **本任务写域**：仅新增本文件 `specs/004-dialogue-guidance-eval/validation-evidence.md`；其余仓库文件全部只读，所有命令日志、报告、核验脚本均写入系统临时目录。
 - **临时证据目录（一手日志/报告/脚本）**：
-  `C:\Users\mengzhe\AppData\Local\Temp\opencode\polish-t028-t031\`
+  `[LOCAL_TMP]/opencode\polish-t028-t031\`
 - **默认基准报告**：
-  - `C:\Users\mengzhe\AppData\Local\Temp\opencode\polish-t028-t031\g1-report\report.json`
-  - `C:\Users\mengzhe\AppData\Local\Temp\opencode\polish-t028-t031\g1-report\report.md`
+  - `[LOCAL_TMP]/opencode\polish-t028-t031\g1-report\report.json`
+  - `[LOCAL_TMP]/opencode\polish-t028-t031\g1-report\report.md`
 - **运行环境**：Windows；原生解释器 `.venv/Scripts/python.exe`（MSYS bash 仅作 shell，输出目录一律用显式 `C:/Users/...` 绝对路径，未使用 `/c/...` MSYS 路径）。
 
 > 计数口径说明：T030/T033 的 **85 项 = 范围内 47 / 豁免 37 / 待裁决 1** 是**写入本证据文件之前**的工作树基线（`git status --porcelain -uall`）。本文件是 T031 唯一新增的授权写域产物，写入后 untracked 总数由 85 变为 86（+1，即本文件，位于 `specs/004-dialogue-guidance-eval/`），不改变 47/37/1 的历史分类，也不改变 `.gitignore` 的待裁决例外状态。**本任务不宣称“全部 tracked/untracked 变更均在 004 声明写域内”**：存在 1 项未授权 `.gitignore` 修改（待人工裁决）与 37 项流程/跨特性/调研豁免。
@@ -24,8 +24,8 @@
 | §2 US1 策略/强制 | `.venv/Scripts/python.exe -m pytest tests/test_guidance_strategy.py tests/test_guidance_enforcement.py -o addopts="" -q` | 0 | **49 passed** in 7.55s | `t028-us1.log` |
 | §3 simulation 四件套 | `.venv/Scripts/python.exe -m pytest tests/test_simulation_personas.py tests/test_simulation_metrics.py tests/test_simulation_gate.py tests/test_simulation_replay.py -o addopts="" -q` | 0 | **166 passed** in 0.72s | `t028-sim-4.log` |
 | §3 补：harness + 评估 CLI | `.venv/Scripts/python.exe -m pytest tests/test_simulation_harness.py tests/test_guidance_eval_cli.py -o addopts="" -q` | 0 | **57 passed** in 58.45s | `t028-sim-extra.log` |
-| §4 默认 G1 基准 CLI | `.venv/Scripts/python.exe -m app.scripts.run_guidance_eval --benchmark g1-personas --strategies baseline,guided --output-dir C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-t028-t031/g1-report` | 0 | personas=24 / scenarios=48；生成 report.json + report.md | `t028-cli.log` |
-| 报告/门禁独立核验 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-t028-t031/verify_gate_and_report.py` | 0 | **31/31 断言通过**（`ALL_VERIFY_OK`） | `t028-gate-verify.log`；脚本 `verify_gate_and_report.py` |
+| §4 默认 G1 基准 CLI | `.venv/Scripts/python.exe -m app.scripts.run_guidance_eval --benchmark g1-personas --strategies baseline,guided --output-dir [LOCAL_TMP]/opencode/polish-t028-t031/g1-report` | 0 | personas=24 / scenarios=48；生成 report.json + report.md | `t028-cli.log` |
+| 报告/门禁独立核验 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/polish-t028-t031/verify_gate_and_report.py` | 0 | **31/31 断言通过**（`ALL_VERIFY_OK`） | `t028-gate-verify.log`；脚本 `verify_gate_and_report.py` |
 
 说明：quickstart §3 文档列名的是四件套（166）；“全部 simulation 测试”另含 `test_simulation_harness.py` 与评估 CLI `test_guidance_eval_cli.py`（57），均已补跑通过。
 
@@ -197,7 +197,7 @@
 
 ## 9. 复现命令与证据索引
 
-临时根目录：`C:\Users\mengzhe\AppData\Local\Temp\opencode\polish-t028-t031\`
+临时根目录：`[LOCAL_TMP]/opencode\polish-t028-t031\`
 
 - T028：`t028-us1.log`、`t028-sim-4.log`、`t028-sim-extra.log`、`t028-cli.log`、`t028-gate-verify.log`、`verify_gate_and_report.py`；报告 `g1-report\report.json`、`g1-report\report.md`。
 - T029：`t029-pytest-full.log`、`t029-node-walks.log`、`t029-pnpm-build.log`、`t029-contract.log`。

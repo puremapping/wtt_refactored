@@ -1,8 +1,10 @@
 """来源与交叉验证前端 HTML 接线与静态资源契约测试（T013）
 
+只认 `web/` 一套前端（N2 选甲，回落目录 `app/templates/`、`app/static/` 不再被断言）：
 A 组 `test_html_wiring_*`：只读 HTML 与既有 app.js 文本，不检查静态资源文件是否存在、
 不 import app.main，供后续 T016 用 `-k html_wiring` 独立运行。
-B 组 `test_static_assets_*`：核对 4 个静态文件存在及 JS 端点与导出函数契约。
+B 组 `test_static_assets_*`：核对 web/src 下静态文件存在及 JS 端点与导出函数契约。
+C 组 `test_seven_entry_pages_*`：7 个入口 HTML 集合与 assets/ 目录契约不变。
 """
 import re
 from pathlib import Path
@@ -10,7 +12,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 WEB_CHAT_HTML = ROOT / "web" / "chat.html"
-TEMPLATE_CHAT_HTML = ROOT / "app" / "templates" / "chat.html"
+WEB_APP_JS = "web/src/app.js"
+WEB_EVIDENCE_JS = "web/src/evidence.js"
+WEB_EVIDENCE_CSS = "web/src/evidence.css"
+
+# 7 个入口页面（与 tests/test_frontend_contract.py 的契约清单一致）
+EXPECTED_ENTRIES = {
+    "index.html",
+    "chat.html",
+    "me.html",
+    "login.html",
+    "console.html",
+    "console-denied.html",
+    "admin.html",
+}
 
 
 def _read_text(path: Path) -> str:
@@ -46,59 +61,37 @@ def test_html_wiring_vite_chat():
     assert "/src/known-info.js" in html, "web/chat.html 原 /src/known-info.js 引用被删"
 
 
-def test_html_wiring_template_chat():
-    html = _read_text(TEMPLATE_CHAT_HTML)
-
-    assert ('id="source-evidence-panel"' in html or "id='source-evidence-panel'" in html), (
-        "app/templates/chat.html 缺少 id=\"source-evidence-panel\" 面板容器"
-    )
-    assert "来源与交叉验证" in html, "app/templates/chat.html 缺少面板标题「来源与交叉验证」"
-
-    link_tags = _tags(html, "link")
-    assert any("/static/evidence.css?v={{ ASSET_V }}" in tag for tag in link_tags), (
-        "app/templates/chat.html 的 <link> 未引入带 ASSET_V 的 /static/evidence.css"
-    )
-
-    script_tags = _tags(html, "script")
-    assert any(
-        re.search(r"src\s*=\s*['\"]/static/evidence\.js\?v=\{\{\s*ASSET_V\s*\}\}['\"]", tag)
-        for tag in script_tags
-    ), "app/templates/chat.html 缺少 /static/evidence.js?v={{ ASSET_V }} 的 <script> 标签"
-
-    assert "/static/app.js?v={{ ASSET_V }}" in html, (
-        "app/templates/chat.html 原 /static/app.js?v={{ ASSET_V }} 引用被删"
-    )
-    assert "/static/known-info.js?v={{ ASSET_V }}" in html, (
-        "app/templates/chat.html 原 /static/known-info.js?v={{ ASSET_V }} 引用被删"
-    )
-
-
 def test_html_wiring_app_js_untouched_and_no_extra_panel_in_app():
-    for rel in ("web/src/app.js", "app/static/app.js"):
-        text = _read_text(ROOT / rel)
-        assert "source-evidence-panel" not in text, (
-            f"{rel} 不应包含 source-evidence-panel（本契约约定不改 app.js）"
-        )
+    text = _read_text(ROOT / WEB_APP_JS)
+    assert "source-evidence-panel" not in text, (
+        f"{WEB_APP_JS} 不应包含 source-evidence-panel（本契约约定不改 app.js）"
+    )
 
 
 def test_static_assets_files_exist():
-    for rel in (
-        "web/src/evidence.js",
-        "app/static/evidence.js",
-        "web/src/evidence.css",
-        "app/static/evidence.css",
-    ):
+    for rel in (WEB_EVIDENCE_JS, WEB_EVIDENCE_CSS):
         path = ROOT / rel
         assert path.is_file(), f"静态文件不存在：{rel}"
         assert path.stat().st_size > 0 and _read_text(path).strip(), f"静态文件为空：{rel}"
 
 
 def test_static_assets_js_endpoint_and_exports():
-    for rel in ("web/src/evidence.js", "app/static/evidence.js"):
-        text = _read_text(ROOT / rel)
-        assert "/api/evidence" in text, f"{rel} 未包含请求端点 /api/evidence"
-
-    web_js = _read_text(ROOT / "web/src/evidence.js")
-    assert "export" in web_js, "web/src/evidence.js 缺少 export"
+    web_js = _read_text(ROOT / WEB_EVIDENCE_JS)
+    assert "/api/evidence" in web_js, f"{WEB_EVIDENCE_JS} 未包含请求端点 /api/evidence"
+    assert "export" in web_js, f"{WEB_EVIDENCE_JS} 缺少 export"
     for name in ("escapeHtml", "safeUrl", "renderDimensionGroup"):
-        assert name in web_js, f"web/src/evidence.js 缺少函数名 {name}"
+        assert name in web_js, f"{WEB_EVIDENCE_JS} 缺少函数名 {name}"
+
+
+def test_seven_entry_pages_and_assets_contract_unchanged():
+    actual = {p.name for p in (ROOT / "web").glob("*.html")}
+    assert actual == EXPECTED_ENTRIES, (
+        f"web/*.html 入口集合变化：多出 {sorted(actual - EXPECTED_ENTRIES)}，"
+        f"缺少 {sorted(EXPECTED_ENTRIES - actual)}"
+    )
+    for name in sorted(EXPECTED_ENTRIES):
+        path = ROOT / "web" / name
+        assert path.is_file(), f"入口页面缺失：web/{name}"
+        assert path.stat().st_size > 0, f"入口页面为空：web/{name}"
+    if (ROOT / "web" / "dist").is_dir():
+        assert (ROOT / "web" / "dist" / "assets").is_dir(), "web/dist/assets 目录契约缺失"

@@ -7,7 +7,7 @@
 
 ## 写域
 
-- **只读**；日志写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-contract/`；不改仓库；不 `git add/commit/push`；零网络/LLM；`data/wtt.db` 不得出现。
+- **只读**；日志写 `[LOCAL_TMP]/opencode/source-search-polish-contract/`；不改仓库；不 `git add/commit/push`；零网络/LLM；`data/wtt.db` 不得出现。
 
 ## 执行
 

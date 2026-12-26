@@ -18,7 +18,7 @@
 
 ## 写域（唯一允许写入）
 
-- 临时脚本与原始输出：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/`（显式 `C:/` 路径）
+- 临时脚本与原始输出：`[LOCAL_TMP]/opencode/real-glm-expand-004/`（显式 `C:/` 路径）
 - 新增 `specs/004-dialogue-guidance-eval/real-glm-evidence.md`
 
 严禁改：004 代码（`guidance.py`/`orchestrator.py`/`prompts.py`/`policies.py`/`simulation/**`）、`app/scripts/run_guidance_eval.py`、`tests/baseline/openapi-baseline.json`、既有测试与门禁阈值、报告 baseline、`wtt_core/**`、005 文件；不 commit/push、不派生代理、不用 `git add -A`、不写 `.env` 到仓库。

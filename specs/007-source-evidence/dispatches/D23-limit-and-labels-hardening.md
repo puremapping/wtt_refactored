@@ -44,7 +44,7 @@
 
 跑：
 `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q`
-日志写到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/d23-post-hardening-full-pytest.log`。记录最终 `passed`/`failed`/`skipped` 与耗时（加固前 D19 数字为 1468 passed，本次新增了测试函数，最终 passed 应 ≥1468；若出现任何 failed 不得改既有断言掩盖，先排查修复或如实停止报告）。跑后确认 `data/wtt.db` 不存在。
+日志写到 `[LOCAL_TMP]/opencode/evidence-polish/d23-post-hardening-full-pytest.log`。记录最终 `passed`/`failed`/`skipped` 与耗时（加固前 D19 数字为 1468 passed，本次新增了测试函数，最终 passed 应 ≥1468；若出现任何 failed 不得改既有断言掩盖，先排查修复或如实停止报告）。跑后确认 `data/wtt.db` 不存在。
 
 ### 第 4 步：更新 `validation-evidence.md`（与真实结果一致）
 

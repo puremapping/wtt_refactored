@@ -1,7 +1,7 @@
 # 009 信源反馈与优先级学习（防茧房）验证证据
 
 归档日期：2026-12-26。所有数字取自 D01–D20 的真实日志与 coder 回报；D21 仅做只读复核与 collect-only 复核，不重跑全量。
-日志根目录：`C:/Users/mengzhe/AppData/Local/Temp/opencode/`（`source-feedback-baseline/`、`source-feedback-polish/`、`source-feedback-polish-node/`、`source-feedback-polish-contract/`）。
+日志根目录：`[LOCAL_TMP]/opencode/`（`source-feedback-baseline/`、`source-feedback-polish/`、`source-feedback-polish-node/`、`source-feedback-polish-contract/`）。
 
 ## 1. 基线与最终测试结果
 

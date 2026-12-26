@@ -7,7 +7,7 @@
 
 ## 写域
 
-- **只读**；日志写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-feedback-polish-contract/`；不改仓库；不 `git add/commit/push`；零网络/LLM；不碰 `.env`。
+- **只读**；日志写 `[LOCAL_TMP]/opencode/source-feedback-polish-contract/`；不改仓库；不 `git add/commit/push`；零网络/LLM；不碰 `.env`。
 
 ## 执行
 

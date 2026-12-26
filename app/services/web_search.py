@@ -353,6 +353,36 @@ def clear_search_cache():
         _CACHE.clear()
 
 
+def is_cache_hit(query, max_results=None, now=None):
+    """只读辅助：判断 query 是否命中未过期缓存（不触达上游、不改缓存/预算）。
+
+    query 非字符串 / 空 / 超长时安全返回 ``False``；不抛异常。
+    """
+    if not isinstance(query, str):
+        return False
+    normalized_query = query.strip()
+    if not normalized_query or len(normalized_query) > MAX_QUERY_LEN:
+        return False
+    if max_results is None:
+        max_results = getattr(config, "WEB_SEARCH_MAX_RESULTS", DEFAULT_RESULTS)
+    try:
+        effective_max = int(max_results)
+    except (TypeError, ValueError):
+        return False
+    if now is None:
+        now = datetime.now()
+    cache_key = (normalized_query, effective_max)
+    with _CACHE_LOCK:
+        entry = _CACHE.get(cache_key)
+    if entry is None:
+        return False
+    try:
+        expires_dt = datetime.fromisoformat(entry["expires_at"])
+    except (ValueError, TypeError, KeyError):
+        return False
+    return expires_dt is not None and now < expires_dt
+
+
 def _success_response(query, citations, from_cache, retrieved_at, expires_at):
     return {
         "ok": True,

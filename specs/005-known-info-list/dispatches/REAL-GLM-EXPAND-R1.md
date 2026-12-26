@@ -18,7 +18,7 @@
 
 ## 写域（唯一允许写入）
 
-- 临时脚本与原始输出：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/`（显式 `C:/` 路径，禁 `/c/...` 映射 `D:\c`）
+- 临时脚本与原始输出：`[LOCAL_TMP]/opencode/real-glm-expand-005/`（显式 `C:/` 路径，禁 `/c/...` 映射 `D:\c`）
 - `specs/005-known-info-list/validation-evidence.md` 追加「§10 真 LLM 多场景加量回归（R1）」
 
 严禁改：产品代码（`app/**`）、既有测试、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js`、004 文件、`wtt_core/**`；不 commit/push、不派生代理、不用 `git add -A`、不写 `.env` 到仓库。

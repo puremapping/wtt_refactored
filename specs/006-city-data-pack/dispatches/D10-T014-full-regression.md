@@ -7,7 +7,7 @@
 
 ## 写域（严格只读）
 
-- **不修改仓库内任何 tracked 文件**（代码、测试、文档、配置一律不改）；如需保存日志，写到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/city-pack-t014/` 下。
+- **不修改仓库内任何 tracked 文件**（代码、测试、文档、配置一律不改）；如需保存日志，写到 `[LOCAL_TMP]/opencode/city-pack-t014/` 下。
 - 不 commit/push、不 `git add`；不联网、不调真实模型。
 
 ## 执行内容

@@ -34,6 +34,19 @@ from app.services import evidence as evidence_svc
 # 假 Key（仅测试用；文件内不含任何其他 key 串）
 FAKE_KEY = "tvly-TEST-SECRET-123"
 
+# 测试假密码（普通 ASCII 字面串，拼接避免任何占位符替换）
+TEST_PASSWORD = "test" + "-" + "pass" + "-" + "1234"
+
+
+def _login_test_user(client, email="safety-import@example.test"):
+    """注册并登录测试用户（B1：online-import 需登录）。"""
+    r = client.post(
+        "/api/auth/register",
+        json={"email": email, "password": TEST_PASSWORD},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["user"]
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPO_DB = REPO_ROOT / "data" / "wtt.db"
 
@@ -512,12 +525,13 @@ def test_safety_rate_limit_search_second_request_429(client, monkeypatch):
 
 
 def test_safety_rate_limit_online_import_second_request_429(client, monkeypatch):
-    """匿名阈值 1：连续两次 POST /api/evidence/online-import 第 2 次 429。"""
+    """登录用户阈值 1：连续两次 POST /api/evidence/online-import 第 2 次 429。"""
     config = _config()
-    monkeypatch.setattr(config, "WEB_SEARCH_RATE_ANON_PER_MIN", 1)
+    monkeypatch.setattr(config, "WEB_SEARCH_RATE_USER_PER_MIN", 1)
     import app.routers.evidence as ev
 
     ev.reset_web_search_limiters()
+    _login_test_user(client)
 
     payload = {
         "city": "成都",
@@ -530,7 +544,7 @@ def test_safety_rate_limit_online_import_second_request_429(client, monkeypatch)
 
     resp2 = client.post("/api/evidence/online-import", json=payload)
     assert resp2.status_code == 429, (
-        f"匿名阈值 1 时第 2 次应 429，实际 {resp2.status_code}: {resp2.text[:200]}"
+        f"登录档阈值 1 时第 2 次应 429，实际 {resp2.status_code}: {resp2.text[:200]}"
     )
     assert "detail" in resp2.json()
 
@@ -715,6 +729,7 @@ def test_safety_search_input_boundaries_400_zero_upstream(client, monkeypatch):
 
 def test_safety_online_import_boundaries_400_zero_db_write(client, tmp_db):
     """citations 11 条 / URL 超 500 字 → 400 且零写库（evidence_records 仍空）。"""
+    _login_test_user(client)
     before_evidence = _table_count(tmp_db, "evidence_records")
 
     too_many = {
@@ -761,6 +776,8 @@ def test_safety_offline_isolation_no_repo_db_and_unrelated_tables_unchanged(
     cities_svc.invalidate()
     before_cities = list(cities_svc.city_names())
     before_attractions = _table_count(tmp_db, "attractions")
+    # B1：在线保存需登录；注册会产生 analytics 事件，故先登录再取 events 基线
+    _login_test_user(client, email="safety-isolation@example.test")
     before_events = _table_count(tmp_db, "events")
     assert before_cities, "seed_beijing 应提供城市"
 
@@ -776,7 +793,7 @@ def test_safety_offline_isolation_no_repo_db_and_unrelated_tables_unchanged(
     assert r2.status_code == 200, r2.text
     assert r2.json()["ok"] is True
 
-    # (c) 在线保存：只写 evidence_records
+    # (c) 在线保存：只写 evidence_records（B1：需登录，已在上方登录）
     payload = {
         "city": "成都",
         "name": "宽窄巷子",

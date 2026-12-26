@@ -7,7 +7,7 @@
 
 ## 写域
 
-- **只读源码**；日志写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish/`；不改仓库任何文件；不 `git add/commit/push`；零真实网络/LLM。
+- **只读源码**；日志写 `[LOCAL_TMP]/opencode/source-search-polish/`；不改仓库任何文件；不 `git add/commit/push`；零真实网络/LLM。
 
 ## 执行
 

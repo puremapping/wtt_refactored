@@ -8,7 +8,7 @@
 
 - 命令：`.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q`
 - 结果：**573 passed in 70.15s**（exit=0）
-- 日志：`C:\Users\mengzhe\AppData\Local\Temp\opencode\004-setup-baseline.log`
+- 日志：`[LOCAL_TMP]/opencode\004-setup-baseline.log`
 - `data/wtt.db`：运行前后均不存在（`False`）
 
 ## T002 契约/关键文件 SHA-256

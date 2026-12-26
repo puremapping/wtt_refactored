@@ -459,6 +459,11 @@ function describeOnlineError(data, fallback) {
   return fallback;
 }
 
+export function onlineImportErrorMessage(status, data) {
+  if (status === 401) return '保存证据需先登录';
+  return describeOnlineError(data, `HTTP ${status}`);
+}
+
 function toOnlineImportCitation(citation) {
   const src = citation && typeof citation === 'object' ? citation : {};
   const out = {};
@@ -637,7 +642,7 @@ function buildOnlineSection() {
       )
       .then(({ res, data }) => {
         if (!res.ok) {
-          throw new Error(describeOnlineError(data, `HTTP ${res.status}`));
+          throw new Error(onlineImportErrorMessage(res.status, data));
         }
         const r = data && typeof data === 'object' ? data : {};
         const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -650,7 +655,8 @@ function buildOnlineSection() {
         initSourceEvidencePanel();
       })
       .catch((err) => {
-        setStatus(`保存失败：${err && err.message ? String(err.message) : '网络异常'}`, true);
+        const msg = err && err.message ? String(err.message) : '网络异常';
+        setStatus(msg === '保存证据需先登录' ? msg : `保存失败：${msg}`, true);
         saveBtn.disabled = currentCitations().length === 0;
       });
   };

@@ -3,7 +3,7 @@
 - **Feature**: `specs/005-known-info-list/`（已获知信息清单：可读、可纠正）
 - **任务书**: `specs/005-known-info-list/dispatches/POLISH-005.md`（用户 2026-12-25「提前批」预先批准全文）
 - **执行日期**: 2026-12-25
-- **临时证据根目录（真实 Windows 路径）**: `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/`
+- **临时证据根目录（真实 Windows 路径）**: `[LOCAL_TMP]/opencode/polish-005/`
 - **结论**: 全部验证命令 exit 0；离线端到端冒烟 55 项断言全部通过；OpenAPI baseline 为有意 additive 两条路径且 `/api/chat` 零差异；`data/wtt.db` 前后均不存在；本任务未 commit/push。
 
 ---
@@ -12,33 +12,33 @@
 
 所有命令均按任务书逐条原样执行；命令原文、原始输出、退出码分别保存在临时证据根目录的 `*.meta.txt` 与 `*.output.txt`。
 
-| # | 命令原文 | exit code | 通过数 / 结果 | 证据文件（`C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/`） |
+| # | 命令原文 | exit code | 通过数 / 结果 | 证据文件（`[LOCAL_TMP]/opencode/polish-005/`） |
 |---|---|---|---|---|
 | 1 | `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q` | 0 | **1077 passed in 160.44s (0:02:40)**（高于 BE-2 的 1029） | `cmd1_full_pytest.meta.txt`、`cmd1_full_pytest.output.txt` |
 | 2 | `.venv/Scripts/python.exe -m pytest tests/test_known_info_view.py tests/test_profile_corrections.py tests/test_session_ownership.py tests/test_session_known_info_api.py tests/test_session_corrections_api.py -o addopts="" -q` | 0 | **216 passed in 18.29s**（5 文件；分文件：`test_known_info_view.py` 27、`test_profile_corrections.py` 121、`test_session_corrections_api.py` 40、`test_session_known_info_api.py` 13、`test_session_ownership.py` 15，见 `cmd2_collect.output.txt`） | `cmd2_new_backend_tests.meta.txt`、`cmd2_new_backend_tests.output.txt` |
 | 3 | `node --test web/tests/walks.test.js` | 0 | **tests 16 / pass 16 / fail 0 / skipped 0 / duration_ms 93.9354** | `cmd3_node_walks.meta.txt`、`cmd3_node_walks.output.txt` |
 | 4 | `cd web; pnpm build` | 0 | **vite v5.4.21，29 modules transformed，✓ built in 216ms**（产出 `dist/chat.html` 4.20 kB、`dist/assets/chat-KX_PTWaX.js` 25.51 kB） | `cmd4_pnpm_build.meta.txt`、`cmd4_pnpm_build.output.txt` |
 | 5 | `.venv/Scripts/python.exe -m pytest tests/test_openapi_contract.py tests/test_frontend_contract.py -o addopts="" -q` | 0 | **14 passed in 1.06s**（`test_openapi_contract.py` 2、`test_frontend_contract.py` 12，见 `cmd5_collect.output.txt`） | `cmd5_contracts.meta.txt`、`cmd5_contracts.output.txt` |
-| 6 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke_e2e.py` | 0 | **55 项 PASS 断言，0 FAIL**；端到端冒烟全部通过 | `smoke_e2e.meta.txt`、`smoke_e2e.output.txt`、`smoke_e2e.assertions.txt`、`smoke_e2e.py` |
+| 6 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/polish-005/smoke_e2e.py` | 0 | **55 项 PASS 断言，0 FAIL**；端到端冒烟全部通过 | `smoke_e2e.meta.txt`、`smoke_e2e.output.txt`、`smoke_e2e.assertions.txt`、`smoke_e2e.py` |
 | 7a | `git status --porcelain -uall` | 0 | 只读复核（见 §6） | `cmd7a_git_status.meta.txt`、`cmd7a_git_status.output.txt` |
 | 7b | `git diff --name-only` | 0 | 10 个 tracked 修改（见 §6） | `cmd7b_git_diff_name_only.meta.txt`、`cmd7b_git_diff_name_only.output.txt` |
 | 7c | `git diff --stat` | 0 | 10 files changed, 675 insertions(+), 2 deletions(-) | `cmd7c_git_diff_stat.meta.txt`、`cmd7c_git_diff_stat.output.txt` |
 
 ### 1.1 端到端离线冒烟（#6）详情
 
-- 命令：`.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke_e2e.py`（脚本写在临时目录，未入库；exit 0）。
-- 实现：真实 FastAPI `TestClient` + `FakeLLM` + 临时 SQLite `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke.db`；对 `urllib.request.urlopen`、`socket.create_connection`、`requests.Session.request`、`httpx.HTTPTransport.handle_request` 挂爆炸桩，对 `sqlite3.connect` 挂路径守卫（仅允许冒烟库），并将 `app.services.llm.LLM` / `orchestrator.LLM` 等工厂全部替换为 `FakeLLM`。
+- 命令：`.venv/Scripts/python.exe [LOCAL_TMP]/opencode/polish-005/smoke_e2e.py`（脚本写在临时目录，未入库；exit 0）。
+- 实现：真实 FastAPI `TestClient` + `FakeLLM` + 临时 SQLite `[LOCAL_TMP]/opencode/polish-005/smoke.db`；对 `urllib.request.urlopen`、`socket.create_connection`、`requests.Session.request`、`httpx.HTTPTransport.handle_request` 挂爆炸桩，对 `sqlite3.connect` 挂路径守卫（仅允许冒烟库），并将 `app.services.llm.LLM` / `orchestrator.LLM` 等工厂全部替换为 `FakeLLM`。
 - 链路与断言结果：
   1. `POST /api/chat`（FakeLLM，首轮抽取画像：目的地西安 / 同伴父母 / 时长 8 / 必去宽窄巷子、大熊猫基地 / 派生 summary）→ 200；字段集严格等于 004 C1/C9 冻结的 9 字段，无行程生成。
   2. `GET /api/session/{sid}/known-info` → 200；KnownInfoView 5 字段精确匹配；读回西安、必去列表含宽窄巷子、时长 8；不含 `messages`/`_turns`；`FakeLLM` 调用计数未增加（零 LLM）。
   3. `POST /api/session/{sid}/corrections`（`destination replace 成都`、`must_see remove_value 宽窄巷子`、`hours clear`）→ 200；`CorrectionResult` 8 字段精确匹配；`applied` 三项、`known_info` 与 GET 端点一致；派生 `profile["summary"]` 已清理、顶层 `summary` 与 `known_info` 分组均不含旧值（西安 / 宽窄巷子 / 8 小时）；`messages`、`tool_calls`、`turn` 不变；`sqlite3.connect` 调用数与 `conv.itinerary == {}` 断言纠正路径不触库、不追加消息、不生成行程；零 LLM。
   4. 再 `POST /api/chat`（FakeLLM 不再抽取新画像）→ 200；字段集仍为原 9 字段且无 `known_info`；画像返回新目的地成都、时长仍为空、必去不含宽窄巷子；会话画像、响应画像、派生 summary 三个表面均无旧值复活；假模型 prompt 读到新目的地成都。
   5. 全局断言：两轮 `/api/chat` 共 4 次 `FakeLLM` 调用（`json_chat` 2 + `chat_raw` 2），`LLM()` 工厂仅被两轮对话调用 2 次；外部网络/HTTP 调用 0；`sqlite3.connect` 全部指向冒烟库、仓库 `data/wtt.db` 仍不存在。
-- 最终通过输出见 `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke_e2e.output.txt`（末尾 `=== 端到端冒烟全部通过：exit 0 ===`）。
+- 最终通过输出见 `[LOCAL_TMP]/opencode/polish-005/smoke_e2e.output.txt`（末尾 `=== 端到端冒烟全部通过：exit 0 ===`）。
 
 ### 1.2 OpenAPI 纯 additive 附加复核（BE-2 reviewer 建议脚本复跑）
 
-- 命令：`.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/be2fix_baseline_verify.py`，exit 0；输出留存 `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/be2fix_baseline_verify.output.txt`（对照 `HEAD:tests/baseline/openapi-baseline.json` 与当前文件）：
+- 命令：`.venv/Scripts/python.exe [LOCAL_TMP]/opencode/be2fix_baseline_verify.py`，exit 0；输出留存 `[LOCAL_TMP]/opencode/polish-005/be2fix_baseline_verify.output.txt`（对照 `HEAD:tests/baseline/openapi-baseline.json` 与当前文件）：
   - `ADDED_PATHS: ['/api/session/{sid}/corrections', '/api/session/{sid}/known-info']`
   - `REMOVED_PATHS: []`
   - `CHANGED_EXISTING_PATHS: []`
@@ -96,8 +96,8 @@
   - `REMOVED_PATHS: []`、`CHANGED_EXISTING_PATHS: []`、`NON_PATHS_CHANGED: False`（`/api/chat` 零差异），`test_openapi_contract.py` 2 passed；
   - 证据：`be2fix_baseline_verify.output.txt`、`cmd5_contracts.output.txt`、`tests/baseline/openapi-baseline.json`（diff +100 行）。
 - **`data/wtt.db` 前后状态**：
-  - 运行前：`C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/db_before.txt` → `ABSENT`；
-  - 运行后：`C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/db_after.txt` → `ABSENT`；
+  - 运行前：`[LOCAL_TMP]/opencode/polish-005/db_before.txt` → `ABSENT`；
+  - 运行后：`[LOCAL_TMP]/opencode/polish-005/db_after.txt` → `ABSENT`；
   - 字节数/SHA-256 不适用（文件不存在）；冒烟脚本另用 sqlite3.connect 路径守卫确认全程零 `data/wtt.db` 访问。
 
 ---
@@ -111,7 +111,7 @@
 - **untracked 新增 005 产品/测试文件 14 个**：
   `app/routers/session_profile.py`、`app/services/conversation/corrections.py`、`app/services/conversation/known_info.py`、`app/static/known-info-mock.js`、`app/static/known-info.css`、`app/static/known-info.js`、`web/src/known-info-mock.js`、`web/src/known-info.css`、`web/src/known-info.js`、`tests/test_known_info_view.py`、`tests/test_profile_corrections.py`、`tests/test_session_corrections_api.py`、`tests/test_session_known_info_api.py`、`tests/test_session_ownership.py`。
 - **禁改路径核对**：`app/routers/chat.py`、`app/routers/me.py`、`wtt_core/**`、`app/core/db.py`、004 guidance/simulation/gate 文件、阈值/口径/关键词均不在 `git diff --name-only`；`git diff --cached` 为空（无 stage）。
-- **本任务（POLISH-005）唯一仓库写入**：新增 `specs/005-known-info-list/validation-evidence.md`；其余全部写入 `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/`。未改产品代码、测试、baseline 或台账。
+- **本任务（POLISH-005）唯一仓库写入**：新增 `specs/005-known-info-list/validation-evidence.md`；其余全部写入 `[LOCAL_TMP]/opencode/polish-005/`。未改产品代码、测试、baseline 或台账。
 
 ### 5.2 流程/脚手架/台账豁免（未混入产品写域，是否提交由人工决定）
 
@@ -133,7 +133,7 @@
 ## 7. 声明
 
 - 本任务（POLISH-005）**未 commit、未 push、未 `git add -A`、未派生子代理**；无 staged 改动。
-- 全部原始命令输出与退出码见 `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/`，可与本报告数字逐项核对。
+- 全部原始命令输出与退出码见 `[LOCAL_TMP]/opencode/polish-005/`，可与本报告数字逐项核对。
 
 ---
 
@@ -144,9 +144,9 @@
 - **调用统计**：
   - 模型：`glm-4-flash`（4 次调用全部为该模型，无 fallback/重试）；上限 6 次，**实际 4 次**，失败 0 次；总耗时 **9.323s**。
   - 逐次耗时（由 `openai.resources.chat.completions.Completions.create` 计数器记录）：#1 `chat1` 抽取 2.905s、#2 `chat1` 回复 1.138s、#3 `chat2` 抽取 3.677s、#4 `chat2` 回复 1.318s。
-  - 命令 0（逻辑预演 `--dry-run`，FakeLLM、**0 次真实模型调用**，0.051s）：`.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_smoke.py --dry-run` → exit 0，27 硬判据 PASS / 0 DIFF。
-  - 命令 1（真实链路）：`.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_smoke.py` → exit 0，4 次真实调用、9.323s、**28 项硬判据 PASS / 0 FAIL、9 项与 `scripted_logic` 差异（DIFF）**。
-- **隔离**：`app.core.db.DB_PATH` 与 `app.core.config.DB_PATH` 均指向 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/isolated.db`，`sqlite3.connect` 路径守卫记录 6 次连接全部指向该隔离库；`data/wtt.db` 运行前后均 **ABSENT**（`Test-Path data/wtt.db` = `False`）。
+  - 命令 0（逻辑预演 `--dry-run`，FakeLLM、**0 次真实模型调用**，0.051s）：`.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-005/real_glm_smoke.py --dry-run` → exit 0，27 硬判据 PASS / 0 DIFF。
+  - 命令 1（真实链路）：`.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-005/real_glm_smoke.py` → exit 0，4 次真实调用、9.323s、**28 项硬判据 PASS / 0 FAIL、9 项与 `scripted_logic` 差异（DIFF）**。
+- **隔离**：`app.core.db.DB_PATH` 与 `app.core.config.DB_PATH` 均指向 `[LOCAL_TMP]/opencode/real-glm-005/isolated.db`，`sqlite3.connect` 路径守卫记录 6 次连接全部指向该隔离库；`data/wtt.db` 运行前后均 **ABSENT**（`Test-Path data/wtt.db` = `False`）。
 
 ### 8.1 链路通过/失败详情（与 `scripted_logic` 的差异原样记录）
 
@@ -162,10 +162,10 @@
 
 ### 8.2 临时脚本、日志与扫描证据
 
-- 临时目录（真实 `C:/` 绝对路径）：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/`
+- 临时目录（真实 `C:/` 绝对路径）：`[LOCAL_TMP]/opencode/real-glm-005/`
   - 脚本：`real_glm_smoke.py`（主冒烟，含 `--dry-run` 逻辑预演）、`secret_scan.py`（密钥明文只读扫描）。
   - 原始输出：`real_glm.log`、`real_glm.console.txt`、`real_glm_report.json`、`dry_run.log`、`dry_run_report.json`、`secret_scan.txt`、`secret_scan.json`、`git_status.output.txt`、`isolated.db`（隔离库）。
-- **密钥泄漏扫描**：命令 3 `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/secret_scan.py` → exit 0；扫描范围含上述全部脚本/日志/报告/响应与**本节**，逐项比对共享凭证各密钥值及赋值形态，`LEAK_HITS=0`、`LEAK_FREE=True`；扫描器不打印任何凭证值；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` 前后 absent。
+- **密钥泄漏扫描**：命令 3 `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-005/secret_scan.py` → exit 0；扫描范围含上述全部脚本/日志/报告/响应与**本节**，逐项比对共享凭证各密钥值及赋值形态，`LEAK_HITS=0`、`LEAK_FREE=True`；扫描器不打印任何凭证值；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` 前后 absent。
 - **局限与边界**：仅 **1 个匿名会话、1 组首轮文本、4 次真实模型调用**的有限冒烟，**≠ 全量真实模型评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**（本次反而暴露其未覆盖的真实模型旧值复活风险）。本次未改产品代码、既有测试、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js`、`wtt_core/**`、`app/routers/chat.py`、`app/routers/me.py` 及 004 guidance/simulation/gate；未 commit/push、未派生代理、未 `git add -A`。
 
 ---
@@ -174,7 +174,7 @@
 
 - **任务书与批准**：用户 2026-12-25「批准 B1–B3 全部」；依据 `specs/005-known-info-list/dispatches/FIX-B3-prompt-and-real-glm.md` 与 `FIX-RESURRECTION-PLAN.md` §2 方案 B（B3）。在 B1（墓碑）与 B2（服务端确定性守卫）验收通过后的工作区上执行。
 - **prompt 暴露面改动**：`app/services/conversation/prompts.py` 的 `EXTRACT_PROMPT` 规则与 `_build_extract_messages` 改为：只把 `public_profile(conv.profile)`（权威公开画像，剔除 `_void` 等 `_` 内部键）交给模型，附解码后的「已作废旧值」纯文本声明（不含 `_void` 键/`op`/`field`/`turn`/编码串）；明确「当前画像为权威、历史中被纠正旧值作废、无新信息返回 `{}`、`origin` 仅在明确出发地时填」。真实下发给模型的抽取 prompt 暴露面经 `openai.resources.chat.completions.Completions.create` 拦截核对（chat2 与 variant 各 1 次）：`has_void_key=False`、`has_internal_key=False`、四项权威声明齐全。
-- **凭证与隔离**：共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env` 仅进程内注入 `GLM_API_KEY`/`SECRET_KEY`/`GLM_MODEL`；`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 指向 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/isolated.db`，`sqlite3.connect` 路径守卫记录 7 次连接全部指向该隔离库（或 `:memory:`）；`data/wtt.db` 运行前后均 **ABSENT**。失败即停、实际 0 失败/0 重试。
+- **凭证与隔离**：共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env` 仅进程内注入 `GLM_API_KEY`/`SECRET_KEY`/`GLM_MODEL`；`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 指向 `[LOCAL_TMP]/opencode/fix-b3/isolated.db`，`sqlite3.connect` 路径守卫记录 7 次连接全部指向该隔离库（或 `:memory:`）；`data/wtt.db` 运行前后均 **ABSENT**。失败即停、实际 0 失败/0 重试。
 
 ### 9.1 真实调用统计与验证命令
 
@@ -184,13 +184,13 @@
 
 | # | 命令 | 退出码 | 结果 |
 |---|---|---|---|
-| 0 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/real_glm_b3.py --dry-run` | 0 | 逻辑预演，FakeLLM，**0 次真实调用**，0.066s；49 PASS / 0 FAIL，原 9 项 DIFF 消解 9/9 |
-| 1 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/real_glm_b3.py` | 0 | **6 次真实调用**、10.688s；**49 PASS / 0 FAIL**（含原 28 项硬判据全过 + 21 项 B3 增补）；**原 9 项 DIFF 全消（9/9）** |
+| 0 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/fix-b3/real_glm_b3.py --dry-run` | 0 | 逻辑预演，FakeLLM，**0 次真实调用**，0.066s；49 PASS / 0 FAIL，原 9 项 DIFF 消解 9/9 |
+| 1 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/fix-b3/real_glm_b3.py` | 0 | **6 次真实调用**、10.688s；**49 PASS / 0 FAIL**（含原 28 项硬判据全过 + 21 项 B3 增补）；**原 9 项 DIFF 全消（9/9）** |
 | 2 | `.venv/Scripts/python.exe -m pytest tests/test_extract_prompt_authority.py tests/test_correction_guard.py tests/test_correction_tombstone.py -o addopts="" -q` | 0 | **89 passed in 2.07s**（新增 13 项 prompt 权威/暴露面离线断言） |
 | 3 | `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q` | 0 | **1166 passed in 158.82s**（≥1077+） |
 | 4 | `node --test web/tests/walks.test.js` | 0 | **tests 16 / pass 16 / fail 0**（duration_ms 85.9551） |
 | 5 | `.venv/Scripts/python.exe -m pytest tests/test_openapi_contract.py tests/test_frontend_contract.py -o addopts="" -q` | 0 | **14 passed in 0.71s** |
-| 6 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/secret_scan.py` | 0 | 扫描 16 个文件 × 6 个密钥值，`leak_hits=[]`、`LEAK_FREE=True`；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` absent |
+| 6 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/fix-b3/secret_scan.py` | 0 | 扫描 16 个文件 × 6 个密钥值，`leak_hits=[]`、`LEAK_FREE=True`；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` absent |
 
 ### 9.2 原 9 项 DIFF 逐项结果（对齐 §8.1 / `real-glm-005/real_glm_report.json` 的 `diffs` 名称）
 
@@ -219,7 +219,7 @@
 ### 9.4 密钥扫描、工作区状态与局限
 
 - **密钥明文扫描**：`secret_scan.py` 对 `fix-b3/` 内全部脚本/日志/报告/隔离库、`validation-evidence.md`、`prompts.py`、`tests/test_extract_prompt_authority.py` 逐项比对共享凭证密钥值及赋值形态，结果 **`leak_hits=[]`、`LEAK_FREE=True`**，扫描器不打印凭证值；`git status --porcelain -uall` 不含 `.env`；`data/wtt.db` 运行前后 absent。
-- **写域**：仅 `app/services/conversation/prompts.py`、新增 `tests/test_extract_prompt_authority.py`、`specs/005-known-info-list/validation-evidence.md` 本节及 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/` 临时产物；未改 `_merge_profile`、B2 守卫、004 guidance/simulation/gate、`wtt_core/**`、`app/routers/chat.py`/`me.py`、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js` 既有断言；未 commit/push、未派生代理、未 `git add -A`。
+- **写域**：仅 `app/services/conversation/prompts.py`、新增 `tests/test_extract_prompt_authority.py`、`specs/005-known-info-list/validation-evidence.md` 本节及 `[LOCAL_TMP]/opencode/fix-b3/` 临时产物；未改 `_merge_profile`、B2 守卫、004 guidance/simulation/gate、`wtt_core/**`、`app/routers/chat.py`/`me.py`、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js` 既有断言；未 commit/push、未派生代理、未 `git add -A`。
 - **局限**：仅 **1 个匿名会话、1 组首轮文本、6 次真实模型调用（含 1 组变体）**的有限冒烟，**≠ 全量真实模型评估结论**；004 的 `scripted_logic` 基准结论**未被本次替代**；prompt 本身不能提供确定性保证，旧值不复活与 `origin` 防幻觉的确定性来自 B2 服务端守卫。
 
 ---
@@ -228,15 +228,15 @@
 
 - **任务书与批准**：用户 2026-12-25「批准串行」（R1→R2）；依据 `specs/005-known-info-list/dispatches/REAL-GLM-EXPAND-R1.md`。基线 `40f4d4f`（B1–B4 修复后）；执行日期 2026-12-25。目的：把真实 GLM 验证从「1 会话 6 次调用」扩展到 **10 剧本 × 2 轮**，检验 B1 墓碑 + B2 确定性守卫 + B3 权威 prompt + B4 字段隔离在真实 `glm-4-flash` 多场景下的稳定性；**任何差异如实记录，未改产品代码/守卫/阈值/既有测试**。
 - **凭证**：已使用共享凭证（来自 `D:\fs\workspace\projects\wtt_refactored\.env`），**仅进程内注入** `GLM_API_KEY` / `SECRET_KEY` / `GLM_MODEL`（`app/core/config.py` import 时要求 `SECRET_KEY`）；未复制到本项目根、未写入脚本/日志/报告/响应/回报明文。
-- **隔离**：`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 均指向 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/isolated.db`；`sqlite3.connect` 路径守卫记录全部连接仅指向该隔离库或 `:memory:`；`data/wtt.db` 运行前后均 **ABSENT**；匿名 `TestClient` 会话，不触真实用户数据。
+- **隔离**：`app.core.config.DB_PATH` 与 `app.core.db.DB_PATH` 均指向 `[LOCAL_TMP]/opencode/real-glm-expand-005/isolated.db`；`sqlite3.connect` 路径守卫记录全部连接仅指向该隔离库或 `:memory:`；`data/wtt.db` 运行前后均 **ABSENT**；匿名 `TestClient` 会话，不触真实用户数据。
 
 ### 10.1 调用统计与验证命令
 
 | # | 命令 | 退出码 | 结果 |
 |---|---|---|---|
-| 0 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/real_glm_r1.py --dry-run` | 0 | 逻辑预演（`FakeLLM`，**0 次真实调用**，0.102s）；10 剧本 257 项检查：255 PASS / 0 FAIL / 2 DIFF（2 项 DIFF 已预警 S04/S10 守卫行为） |
-| 1 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/real_glm_r1.py` | 0 | **41 次真实调用**，**91.006s**；10 剧本 260 项检查：**258 PASS / 0 FAIL / 2 DIFF**；逐剧本 **8 PASS / 0 FAIL / 2 DIFF** |
-| 2 | `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/secret_scan.py` | 0 | `leak_hits=[]`、`LEAK_FREE=True`（见 §10.5） |
+| 0 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-005/real_glm_r1.py --dry-run` | 0 | 逻辑预演（`FakeLLM`，**0 次真实调用**，0.102s）；10 剧本 257 项检查：255 PASS / 0 FAIL / 2 DIFF（2 项 DIFF 已预警 S04/S10 守卫行为） |
+| 1 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-005/real_glm_r1.py` | 0 | **41 次真实调用**，**91.006s**；10 剧本 260 项检查：**258 PASS / 0 FAIL / 2 DIFF**；逐剧本 **8 PASS / 0 FAIL / 2 DIFF** |
+| 2 | `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-005/secret_scan.py` | 0 | `leak_hits=[]`、`LEAK_FREE=True`（见 §10.5） |
 
 - **模型与上限**：`glm-4-flash` **41/41 次**（禁用 `glm-4.7`，无 fallback）；脚本硬上限 `MAX_CALLS=60`、总耗时上限 `DEADLINE_S=600`、**失败即停**、单次重试上限 1（**实际 0 失败 / 0 重试**，调用记录 `error=null` 41/41）。S08 轮 2 共 3 次调用（抽取 1 + 带 tools 回复 1 + 服务端去掉 tools 后的文字补救回复 1，属既有 `orchestrator.py` 编排，非失败重试）。
 - **链路覆盖**：每剧本均为「轮 1 `POST /api/chat`（2 次调用）→ `GET /api/session/{sid}/known-info` → `POST /api/session/{sid}/corrections` → 纠正后 `GET known-info` → 轮 2 `POST /api/chat`（2 次调用，S08 为 3 次）→ 最终 `GET known-info`」；总调用 41 = 10×4 + 1。
@@ -266,7 +266,7 @@
 
 ### 10.4 临时脚本与证据路径
 
-- 临时根目录（真实 `C:/` 绝对路径）：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-005/`
+- 临时根目录（真实 `C:/` 绝对路径）：`[LOCAL_TMP]/opencode/real-glm-expand-005/`
   - 脚本：`real_glm_r1.py`（主回归，含 `--dry-run` 逻辑预演）、`secret_scan.py`（密钥明文只读扫描）。
   - 证据：`real_glm_r1_report.json`、`real_glm_r1.log`、`real_glm_r1.console.txt`、`dry_run_report.json`、`dry_run.log`、`dry_run.console.txt`、`r1_digest.txt`、`diff_analysis.json`、`s08_calls.txt`、`secret_scan.json`、`secret_scan.txt`、`git_status.output.txt`、`db_before.txt`、`db_after.txt`、`isolated.db`。
 

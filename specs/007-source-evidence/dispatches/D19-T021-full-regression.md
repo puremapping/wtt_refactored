@@ -7,7 +7,7 @@
 
 ## 写域（严格只读仓库文件）
 
-- 不修改仓库任何 tracked 文件，不新建仓库内文件；日志写到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/` 下。
+- 不修改仓库任何 tracked 文件，不新建仓库内文件；日志写到 `[LOCAL_TMP]/opencode/evidence-polish/` 下。
 - 不 `git add/commit/push`；零网络/LLM。并行有其他只读验证任务在跑，不要动它们的文件。
 
 ## 执行内容

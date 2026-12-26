@@ -11,7 +11,7 @@
 
 ### 1.0 实测事实锚点
 
-`specs/005-known-info-list/validation-evidence.md` §8 与 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_report.json` 的 `diffs`（9 项）记录：REAL-GLM-005 有限冒烟共 4 次 `glm-4-flash` 调用、9.323s、28 项硬判据全通过；STEP3 纠正当刻旧值全清（PASS），但 STEP4 第二轮 `POST /api/chat` 真实抽取返回：
+`specs/005-known-info-list/validation-evidence.md` §8 与 `[LOCAL_TMP]/opencode/real-glm-005/real_glm_report.json` 的 `diffs`（9 项）记录：REAL-GLM-005 有限冒烟共 4 次 `glm-4-flash` 调用、9.323s、28 项硬判据全通过；STEP3 纠正当刻旧值全清（PASS），但 STEP4 第二轮 `POST /api/chat` 真实抽取返回：
 
 ```
 {"destination": "西安", "origin": "成都", "primary_intensity": 3,
@@ -66,8 +66,8 @@
 
 ### 1.5 为何离线 FakeLLM 第二轮返回 `{}` 未暴露
 
-- `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_smoke.py:131-142` 的 `--dry-run` `_DryLLM.json_chat`：第 1 次返回固定首轮画像，第 2 次起 `return {}`；
-- `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke_e2e.py:87-99` 的 `FakeLLM.json_chat` 同样第 2 次 `return {}`；
+- `[LOCAL_TMP]/opencode/real-glm-005/real_glm_smoke.py:131-142` 的 `--dry-run` `_DryLLM.json_chat`：第 1 次返回固定首轮画像，第 2 次起 `return {}`；
+- `[LOCAL_TMP]/opencode/polish-005/smoke_e2e.py:87-99` 的 `FakeLLM.json_chat` 同样第 2 次 `return {}`；
 - 当 `new_profile={}` 时 `filtered={}`，`_merge_profile(conv.profile, {})` 原样返回纠正后的画像，因此离线 1077 项测试与 55 项端到端冒烟**从未覆盖「模型从全量历史再次抽出旧值」这一真实模型行为**，SC-002「纠正生效、旧值失效」的离线证据在真实 GLM 下不成立。
 
 ---
@@ -163,7 +163,7 @@
 
 ## 4. FIX-A 真实调用复现记录（只读诊断）
 
-- **位置**：脚本与输出均在 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-a/`（`repro_probe.py`、`exact_chat2_extract_prompt.txt`、`hardened_extract_prompt.txt`、`probe_report.json`）；未新增/修改任何产品代码、测试或 baseline。
+- **位置**：脚本与输出均在 `[LOCAL_TMP]/opencode/fix-a/`（`repro_probe.py`、`exact_chat2_extract_prompt.txt`、`hardened_extract_prompt.txt`、`probe_report.json`）；未新增/修改任何产品代码、测试或 baseline。
 - **隔离**：共享凭证仅进程内注入；纯内存构造 `Conversation`（不建库不写库）；`sqlite3.connect` 路径守卫；`data/wtt.db` 运行前后 **ABSENT**。
 - **模型与次数**：`glm-4-flash`，**2 次**（上限 2，失败即停，实际 0 失败），总 4.036s：
   - `#1` 原样 `_build_extract_messages(conv)`（3.343s）：返回 `destination=西安, origin=成都, hours=8, must_see=["兵马俑","大雁塔"], primary_intensity=3, secondary=["美食/感官"], companions="父母"`，与 REAL-GLM-005 STEP4 的旧值复活及 `origin` 误标完全一致 → 确认根因在抽取 prompt + 缺少服务端守卫。
@@ -176,7 +176,7 @@
 
 - 任务书：`specs/005-known-info-list/dispatches/FIX-A-resurrection-plan.md`
 - 主验收证据：`specs/005-known-info-list/validation-evidence.md` §1、§2、§4、§5、§8
-- REAL-GLM-005 产物：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_report.json`（`diffs` 9 项）、`real_glm.log`、`real_glm_smoke.py`、`secret_scan.txt`
-- 离线冒烟对照：`C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/smoke_e2e.py`、`smoke_e2e.output.txt`
-- FIX-A 诊断：`C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-a/probe_report.json`、`exact_chat2_extract_prompt.txt`、`hardened_extract_prompt.txt`
+- REAL-GLM-005 产物：`[LOCAL_TMP]/opencode/real-glm-005/real_glm_report.json`（`diffs` 9 项）、`real_glm.log`、`real_glm_smoke.py`、`secret_scan.txt`
+- 离线冒烟对照：`[LOCAL_TMP]/opencode/polish-005/smoke_e2e.py`、`smoke_e2e.output.txt`
+- FIX-A 诊断：`[LOCAL_TMP]/opencode/fix-a/probe_report.json`、`exact_chat2_extract_prompt.txt`、`hardened_extract_prompt.txt`
 - 只读核对源码：`app/services/conversation/prompts.py:54-120,190-213`、`orchestrator.py:93-106,112-127,149,193-198,256`、`profile.py:27-48,88-138`、`corrections.py:14-15,217-348`、`known_info.py:141-182`、`store.py:50-136`、`models.py:8-30`、`app/routers/chat.py:84-85,147-148`、`app/routers/session_profile.py:53-56,59-97`、`wtt_core/profile.py:78-110`、`app/services/llm.py:52-66`、`app/services/conversation/guidance.py:1-19`、`.specify/memory/constitution.md:28-35`

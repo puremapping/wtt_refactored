@@ -7,7 +7,7 @@
 
 ## 写域
 
-- **只读源码**（`web/dist` 为 gitignore 构建产物，允许重建）；日志写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-node/`；不改源码；不 `git add/commit/push`；零真实网络/LLM；不碰 `.env`。
+- **只读源码**（`web/dist` 为 gitignore 构建产物，允许重建）；日志写 `[LOCAL_TMP]/opencode/source-search-polish-node/`；不改源码；不 `git add/commit/push`；零真实网络/LLM；不碰 `.env`。
 
 ## 执行
 

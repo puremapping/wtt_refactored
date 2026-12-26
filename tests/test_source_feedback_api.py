@@ -604,6 +604,45 @@ def test_fb_rate_limit_429(client, monkeypatch):
     assert set(g_no_header.json().keys()) == FEEDBACK_LIST_KEYS
 
 
+def test_fb_rate_limit_anon_by_client_ip_not_header(client, monkeypatch):
+    """N3：匿名写限流按客户端 IP 计数，同一 IP 换不同合法匿名 header 仍会 429（防绕过）。"""
+    monkeypatch.setattr(config, "SOURCE_FEEDBACK_RATE_ANON_PER_MIN", 1)
+    _reset_feedback_limiters()
+    lim = getattr(evidence_router, "_feedback_anon_limiter", None)
+    if lim is not None and hasattr(lim, "max_events"):
+        lim.max_events = 1
+    _logout()
+
+    r1 = client.post(
+        FEEDBACK_URL,
+        json={"source_key": "domain:ip-rl-first.com", "value": "up"},
+        headers={ANON_HEADER: "anon-ip-test-0001"},
+    )
+    assert r1.status_code == 200, f"第 1 次匿名 POST 期望 200，实际 {r1.status_code}"
+
+    # 换一个完全不同的合法匿名 header，但同一客户端 IP → 仍 429
+    r2 = client.post(
+        FEEDBACK_URL,
+        json={"source_key": "domain:ip-rl-second.com", "value": "up"},
+        headers={ANON_HEADER: "anon-ip-test-0002"},
+    )
+    assert r2.status_code == 429, (
+        f"同一 IP 换匿名 header 仍应 429，实际 {r2.status_code}: {r2.text[:200]}"
+    )
+    assert r2.json().get("detail") == "请求太频繁，请稍后再试"
+
+    # reset 端点同样按 IP 计数：换 header 也 429
+    r3 = client.post(
+        RESET_URL,
+        json={},
+        headers={ANON_HEADER: "anon-ip-test-0003"},
+    )
+    assert r3.status_code == 429, (
+        f"同一 IP 换匿名 header 调 reset 仍应 429，实际 {r3.status_code}: {r3.text[:200]}"
+    )
+    assert _feedback_rows() == []
+
+
 def test_fb_rate_limit_user_429(client, monkeypatch):
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_RATE_USER_PER_MIN", 1)
     _reset_feedback_limiters()

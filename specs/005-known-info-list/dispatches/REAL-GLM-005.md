@@ -12,7 +12,7 @@
 ## 写域与隔离
 
 - 复制隔壁 `.env` 为本项目根 `.env`（`.gitignore:2-3` 已忽略），或仅在验证进程注入 `GLM_API_KEY`/`SECRET_KEY`；**绝不** commit、绝不把密钥写入报告/日志/响应/临时文件明文；回报只写「已使用共享凭证」，不出现任何密钥串。
-- 允许新增临时脚本到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/`（真实 `C:/` 绝对路径，禁 MSYS `/c/...`），并在 `specs/005-known-info-list/validation-evidence.md` 追加一节「真实 GLM 有限冒烟（单独审批）」。
+- 允许新增临时脚本到 `[LOCAL_TMP]/opencode/real-glm-005/`（真实 `C:/` 绝对路径，禁 MSYS `/c/...`），并在 `specs/005-known-info-list/validation-evidence.md` 追加一节「真实 GLM 有限冒烟（单独审批）」。
 - 使用临时/内存库隔离，**不得创建或改动真实 `data/wtt.db`**，不触真实用户数据、不写业务库。
 - 严禁改：产品代码、既有测试、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js`、`wtt_core/**`、`app/routers/chat.py`、`app/routers/me.py`、004 guidance/simulation/gate；不 commit/push、不派生代理、不用 `git add -A`。
 

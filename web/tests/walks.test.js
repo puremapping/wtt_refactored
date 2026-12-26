@@ -29,10 +29,8 @@ for (const walk of walks) {
   });
 }
 
-// ── 005 已获知信息清单：只读视图 + 纠正控件走查（additive） ──
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const KnownInfoUI = require('../../app/static/known-info.js');
+// ── 005 已获知信息清单：只读视图 + 纠正控件走查（additive；只认 web/src 一套前端） ──
+import * as KnownInfoUI from '../src/known-info.js';
 
 function mockFetch(handler) {
   return (url, init) => {
@@ -369,10 +367,11 @@ test('已知信息清单 · D1：空输入确认取消草稿并提示；失败�
 });
 
 test('已知信息清单 · D2：mock missing 与 BE-1 build_known_info_view 对齐', async () => {
-  const MockUI = require('../../app/static/known-info-mock.js');
+  const MockUI = { createMockFetch };
   const prevLocation = globalThis.location;
   const prevFetch = globalThis.KnownInfoFetch;
   globalThis.location = { search: '' };
+  globalThis.KnownInfoFetch = MockUI.createMockFetch();
   try {
     const clearBody = {
       session_id: 'ses_mock_1',

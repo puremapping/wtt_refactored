@@ -102,7 +102,7 @@ M8 小程序与下游集成（长期下游）
 ### F0 平台基座与契约守门
 
 - **使命**：应用装配、全局配置/数据库/限流、认证依赖与页面托管、测试隔离与契约基线守门，保证跨模块改动可离线验证、写域互斥。
-- **纳入范围**：`app/main.py`；`app/core/{config,db,ratelimit}.py`；`app/routers/deps.py`、`app/routers/pages.py`；`app/services/llm.py`（跨 M2/M4/M5 的模型客户端适配）；`wtt_core/`（准入与包内容）；`app/templates/`、`app/static/`（冻结回落）；`tests/conftest.py`、`tests/test_openapi_contract.py`、`tests/test_frontend_contract.py`、`tests/test_ratelimit.py`、`tests/test_api.py`（跨模块 API 集成）；`tests/baseline/openapi-baseline.json`；`web/vite.config.js`、`web/package.json`、`web/pnpm-lock.yaml`；`.github/workflows/verify.yml`；`scripts/{start,dev,kill}.bat`；`docs/design/DEVELOPER-MODULE-MAP.md`（本基线文档）。
+- **纳入范围**：`app/main.py`；`app/core/{config,db,ratelimit}.py`；`app/routers/deps.py`、`app/routers/pages.py`；`app/services/llm.py`（跨 M2/M4/M5 的模型客户端适配）；`wtt_core/`（准入与包内容）；`app/templates/`、`app/static/`（冻结回落、非生产维护路径；007/008/009 对回落目录的改动已按 N2 选甲回退，只维护 `web/`）；`tests/conftest.py`、`tests/test_openapi_contract.py`、`tests/test_frontend_contract.py`、`tests/test_ratelimit.py`、`tests/test_api.py`（跨模块 API 集成）；`tests/baseline/openapi-baseline.json`；`web/vite.config.js`、`web/package.json`、`web/pnpm-lock.yaml`；`.github/workflows/verify.yml`；`scripts/{start,dev,kill}.bat`；`docs/design/DEVELOPER-MODULE-MAP.md`（本基线文档）。
 - **明确非目标**：业务算法、画像/Prompt、页面交互、智能体实现；不提供生产级迁移框架、分布式限流、SSO。
 - **独占文件·页面**：上述全部文件；`app/services/llm.py`、`tests/conftest.py`、`wtt_core/*`、OpenAPI baseline 只允许 F0 写入（`wtt_core` 改动须过三判据）；页面入口 HTML/JS/CSS 归各页面模块，路由壳在 `pages.py`。
 - **对外契约·入口**：`app.main:app`（`/static`、`/assets`、路由注册、lifespan `init_db` + 匿名清理线程）；环境变量 `SECRET_KEY`（缺失拒绝启动）、`WTT_FRONTEND_DIST`、`GLM_*`、`ADMIN_TOKEN`、`RATE_LIMIT_*`；`FRONTEND_PAGES` 7 页；`connect()/init_db()`；`current_user_optional/require_user/set_auth_cookie`；OpenAPI baseline 与 `wtt_core` 准入三判据。
@@ -110,7 +110,7 @@ M8 小程序与下游集成（长期下游）
 - **下游被依赖方**：M1–M8 全部。
 - **不可破坏的不变量**：默认测试零真实外部调用且不碰仓库 `data/wtt.db`；DB 只做幂等增量迁移；OpenAPI baseline 与 7 页产物契约字节冻结（改需同步评审）；`wtt_core` 三判据；缺 `SECRET_KEY` 拒绝启动；`web/dist` 缺页不得静默回落混用。
 - **独立验证方式**：`pytest tests/test_openapi_contract.py tests/test_frontend_contract.py tests/test_ratelimit.py -q`；全量离线命令（§1）；`node --test web/tests/walks.test.js`；`cd web && pnpm build`；`Test-Path data/wtt.db`；12 份契约文件 SHA-256 对照 `baseline-evidence.md`。
-- **当前成熟度与已知缺口**：已落地；002 F0 完成默认库隔离。缺口：限流为单进程内存（重启清零）、DB 迁移为手写幂等 `ALTER`（无版本表）、CI 仅 `pull_request`/手动触发、`app/templates`/`app/static` 为冻结回落（不代表生产页面）。
+- **当前成熟度与已知缺口**：已落地；002 F0 完成默认库隔离。缺口：限流为单进程内存（重启清零）、DB 迁移为手写幂等 `ALTER`（无版本表）、CI 仅 `pull_request`/手动触发、`app/templates`/`app/static` 为冻结回落（不代表生产页面）。按 N2 选甲，前端只维护 `web/`（Vite 入口 7 个 HTML + `web/src/*`）：`app/templates/chat.html` 与 `app/static/app.js` 已恢复原样，`app/static/{known-info.js,known-info.css,known-info-mock.js,evidence.js,evidence.css}` 已删除；相关前端测试只断言 `web/` 与 `web/*.html` 7 入口、`assets/` 契约。
 - **主要证据位置**：`app/main.py`、`app/core/{config,db,ratelimit}.py`、`app/routers/{deps,pages}.py`、`tests/conftest.py`、`tests/test_{openapi_contract,frontend_contract}.py`、`tests/baseline/openapi-baseline.json`、`specs/002-core-quality-hardening/baseline-evidence.md`、`polish-evidence.md`、`CONTRIBUTING.md`。
 
 ### M1 身份认证与用户资产
@@ -255,7 +255,7 @@ M8 小程序与下游集成（长期下游）
 | `/console` 页面入口（拒绝态渲染 `console_denied.html`，构建产物文件名 `console-denied.html`）：`web/console.html`、`web/console-denied.html`、`web/src/console.js`、`web/src/console.css` | M5 | 机构开发台；`/console-denied` 不是独立路由 |
 | `/chat` 页面入口：`web/chat.html`、`web/src/app.js` | M6 | 对话与行程工作台 |
 | `/` `/admin` 页面入口：`web/index.html`、`web/admin.html`、`web/src/{browse,walks,walk-view}.js`、`web/src/discover.css`、`web/src/art/*`、`web/tests/walks.test.js` | M7 | 发现页/看板/精选路线 |
-| `app/templates/*`、`app/static/*` | F0 | 冻结回落模板与静态资源；默认不改（生产由 `web/dist` 提供） |
+| `app/templates/*`、`app/static/*` | F0 | 冻结回落模板与静态资源；默认不改（生产由 `web/dist` 提供）；只维护 `web/`（Vite 入口 7 个 HTML + `web/src/*`），`app/templates/chat.html` 与 `app/static/app.js` 已恢复原样，`app/static/{known-info.js,known-info.css,known-info-mock.js,evidence.js,evidence.css}` 已删除；前端契约测试只断言 `web/`、7 入口与 `assets/` |
 | `app/routers/{auth,me,history}.py`、`app/services/auth.py`、`tests/test_auth_crypto.py` | M1 | 认证与用户资产 |
 | `app/services/conversation/*`（除 `routing.py`）、`tests/test_{profile,policies,orchestrator,llm_parse}.py` | M2 | 对话与画像 |
 | `app/services/{cities,recommend}.py`、`app/scripts/{import_data,import_chengdu,fetch_chengdu,geocode_all}.py`、`tests/test_{cities,multicity,recommend_p2,recommend_hardening}.py` | M3 | 城市与推荐 |

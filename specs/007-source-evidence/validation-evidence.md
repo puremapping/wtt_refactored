@@ -32,15 +32,15 @@
   - 全量 `pytest tests/ products/miniapp/mvp/tests/`：**1468 passed / 0 failed / 0 skipped**，pytest 耗时 **194.75s**（`0:03:14`），exit code **0**。日志尾行原文：`1468 passed in 194.75s (0:03:14)`。
   - 007 六个新后端测试文件定向：**128 passed / 0 failed / 0 skipped**，耗时 **11.94s**，exit code **0**（与基线核对：1340 + 128 = 1468）。
   - 六个新后端测试文件：`tests/test_evidence_model.py`、`tests/test_evidence_cli.py`、`tests/test_evidence_crosscheck.py`、`tests/test_evidence_api.py`、`tests/test_evidence_prompt.py`、`tests/test_evidence_frontend.py`。
-  - 日志：`C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/D19-T021-full-pytest.log`、`C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/D19-T021-evidence-007.log`。**收口加固（D23）后全量复跑最终结果**：全量 `pytest tests/ products/miniapp/mvp/tests/` 实测 **1476 passed / 0 failed / 0 skipped**，pytest 耗时 **200.96s**（`0:03:20`），exit code **0**；日志尾行原文 `1476 passed in 200.96s (0:03:20)`，日志路径 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/d23-post-hardening-full-pytest.log`。与 D19 数字关系：`1468` 为加固前 D19 全量结果，D23 在 `tests/test_evidence_api.py` 末尾新增 8 个 pytest 用例（7 个参数化 + 1 个边界函数），故最终复跑为 `1468 + 8 = 1476`；前端 Node 测试另由 13 增至 **15 pass / 0 fail**。
+  - 日志：`[LOCAL_TMP]/opencode/evidence-polish/D19-T021-full-pytest.log`、`[LOCAL_TMP]/opencode/evidence-polish/D19-T021-evidence-007.log`。**收口加固（D23）后全量复跑最终结果**：全量 `pytest tests/ products/miniapp/mvp/tests/` 实测 **1476 passed / 0 failed / 0 skipped**，pytest 耗时 **200.96s**（`0:03:20`），exit code **0**；日志尾行原文 `1476 passed in 200.96s (0:03:20)`，日志路径 `[LOCAL_TMP]/opencode/evidence-polish/d23-post-hardening-full-pytest.log`。与 D19 数字关系：`1468` 为加固前 D19 全量结果，D23 在 `tests/test_evidence_api.py` 末尾新增 8 个 pytest 用例（7 个参数化 + 1 个边界函数），故最终复跑为 `1468 + 8 = 1476`；前端 Node 测试另由 13 增至 **15 pass / 0 fail**。
 - **D20 前端构建与 Node 测试（T022 前端）**：
   - `node --test web/tests/evidence.test.js web/tests/walks.test.js`：**tests 29 / pass 29 / fail 0**（`evidence.test.js` 13 + `walks.test.js` 16 = 29），skipped/cancelled/todo 均为 0。
   - `pnpm build`：exit code **0**（构建耗时 **217ms**）。
   - 构建产物检查：`web/dist/chat.html` 包含 `source-evidence-panel`；bundle `web/dist/assets/chat-JzxzSMU7.js` 包含 `/api/evidence`（`dist-check.json` 复核 `chat_html_exists=true`、`chat_html_has_source_evidence_panel=true`）。
-  - 日志与产物核对记录目录：`C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish-fe/`（含 `node-test.log`、`pnpm-build.log`、`dist-check.json`）。
+  - 日志与产物核对记录目录：`[LOCAL_TMP]/opencode/evidence-polish-fe/`（含 `node-test.log`、`pnpm-build.log`、`dist-check.json`）。
 - **D21 契约测试与 baseline 深度比对（T022 契约）**：
   - `pytest test_openapi_contract.py + test_frontend_contract.py + test_evidence_frontend.py`：**19 passed / 0 failed / 0 skipped**（**0.77s**；其中 OpenAPI + 前端契约既有 14 项 + `test_evidence_frontend.py` 5 项）。
-  - 日志目录：`C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish-contract/`（含 `pytest-contract.log`、`baseline-deep-diff.txt`、`compare_baseline.py`）。
+  - 日志目录：`[LOCAL_TMP]/opencode/evidence-polish-contract/`（含 `pytest-contract.log`、`baseline-deep-diff.txt`、`compare_baseline.py`）。
 - **代码评审收口**：R1（US1）、R2（后端）、R3（前端）三轮 reviewer 均**通过（0 阻塞）**；三轮 reviewer 之后未再修改任何产品代码或测试文件（仅做只读验证与本次证据文档撰写）。
 
 ## 2. 证据模型与导入校验
@@ -127,7 +127,7 @@
 - **`data/wtt.db` 前后状态**：开工至 D22 复核全程 `data/wtt.db` 不存在；本任务现场用 `Test-Path` 实测 `data/wtt.db`、`data/wtt.db-wal`、`data/wtt.db-shm` 均为 **False**。示例数据尚未导入任何真实本地库文件。
 - **导入不扩 `cities` 城市边界**：导入仅读写 `evidence_records` 单表（不写 `attractions`/`transport`/`crowd_index`/`events`/`sessions`），不调用 `cities.invalidate()`；`test_cross_city_isolation_and_city_boundaries` 与 `test_import_does_not_expand_cities_and_citations_not_cross_city` 验证导入前后 `cities.city_names()` 不变，且跨城同名证据引用互不串组。
 - **本任务写域复核（任务书编号 T016 = tasks T023 前半写域复核步骤）实测**：
-  - 现场执行并保存原始输出（本任务落盘于临时目录 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-doc-D22/`：`git-status-before.txt`、`git-diff-name-only-before.txt`、`git-diff-full.txt`；写证据文件前快照，写后仅多出本证据文件）。
+  - 现场执行并保存原始输出（本任务落盘于临时目录 `[LOCAL_TMP]/opencode/evidence-doc-D22/`：`git-status-before.txt`、`git-diff-name-only-before.txt`、`git-diff-full.txt`；写证据文件前快照，写后仅多出本证据文件）。
   - **`git diff --name-only` 实测输出（8 个 tracked 修改，全部在允许清单内）**：
     - `app/core/db.py`（+22/-0：diff 仅 `SCHEMA` 字符串末尾新增 `evidence_records` 建表段与注释）
     - `app/main.py`（+2/-1：diff 仅 `from app.routers import (...)` 中新增 `evidence` 与 `include_router` 元组末尾追加 `evidence.router`）

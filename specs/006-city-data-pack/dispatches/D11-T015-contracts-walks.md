@@ -8,7 +8,7 @@
 ## 写域（严格只读仓库源码）
 
 - **不修改仓库内 tracked 文件**；`cd web; pnpm build` 产生的 `web/dist/` 属 `.gitignore` 忽略产物，允许生成/更新（若其中 tracked 文件异常变动立即停止报告）。
-- 日志可写到 `C:/Users/mengzhe/AppData/Local/Temp/opencode/city-pack-t015/`；不 commit/push、不 `git add`。
+- 日志可写到 `[LOCAL_TMP]/opencode/city-pack-t015/`；不 commit/push、不 `git add`。
 
 ## 执行内容
 

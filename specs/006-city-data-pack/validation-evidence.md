@@ -19,18 +19,18 @@
 - 全量回归命令：`.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q`
   - 结果：**1340 passed / 0 failed / 0 skipped**（日志末行 `1340 passed in 174.26s (0:02:54)`，pytest 报告耗时 **174.26s**），退出码 **0**。
   - 运行前后 `data/wtt.db` 均不存在。
-  - 日志：`C:\Users\mengzhe\AppData\Local\Temp\opencode\city-pack-t014\full-regression.log`
+  - 日志：`[LOCAL_TMP]/opencode\city-pack-t014\full-regression.log`
 - 006 四个定向测试文件命令：
   `.venv/Scripts/python.exe -m pytest tests/test_city_pack_validation.py tests/test_city_pack_import.py tests/test_city_resolve_ambiguous.py tests/test_city_pack_isolation.py -o addopts="" -q`
   - 结果：**108 passed**（**6.67s**），退出码 0。
-  - 日志：`C:\Users\mengzhe\AppData\Local\Temp\opencode\city-pack-t014\city-pack-006-targeted.log`
+  - 日志：`[LOCAL_TMP]/opencode\city-pack-t014\city-pack-006-targeted.log`
 
 ### 1.3 T015 前端与公开契约验证（D11 实测）
 
 - `node --test web/tests/walks.test.js`：**16 pass / 0 fail**，退出码 0。
 - `cd web; pnpm build`：退出码 **0**，生成 **7 个入口**；`web/dist` 为 `.gitignore` 忽略的构建产物，未引入 tracked 源码改动。
 - `.venv/Scripts/python.exe -m pytest tests/test_openapi_contract.py tests/test_frontend_contract.py -o addopts="" -q`：**14 passed, 0 skipped**（**0.76s**）。
-- 日志目录：`C:\Users\mengzhe\AppData\Local\Temp\opencode\city-pack-t015\`（`walks.log`、`build.log`、`pytest-contracts.log`、`status-before.txt`、`status-after.txt`）。`data/wtt.db` 验证前后均不存在。
+- 日志目录：`[LOCAL_TMP]/opencode\city-pack-t015\`（`walks.log`、`build.log`、`pytest-contracts.log`、`status-before.txt`、`status-after.txt`）。`data/wtt.db` 验证前后均不存在。
 
 ### 1.4 TDD 红灯→绿灯与批次测试轨迹（只读汇总）
 

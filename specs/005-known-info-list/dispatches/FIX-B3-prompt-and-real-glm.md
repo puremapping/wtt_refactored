@@ -20,7 +20,7 @@
 - `app/services/conversation/prompts.py`（`_build_extract_messages` 权威标注配合）
 - 新增离线测试 `tests/test_extract_prompt_authority.py`（仅 additive，不弱化既有断言）
 - `specs/005-known-info-list/validation-evidence.md` 追加一节「方案 B 真实 GLM 回归（B3）」
-- 临时脚本与输出仅放 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/`（显式 `C:/` 路径）
+- 临时脚本与输出仅放 `[LOCAL_TMP]/opencode/fix-b3/`（显式 `C:/` 路径）
 
 ## 硬约束
 
@@ -38,7 +38,7 @@
 
 ## 验证命令
 
-- 临时脚本 `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-b3/...`（逐条记录命令、退出码、真实调用次数与耗时）
+- 临时脚本 `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/fix-b3/...`（逐条记录命令、退出码、真实调用次数与耗时）
 - `.venv/Scripts/python.exe -m pytest tests/test_extract_prompt_authority.py tests/test_correction_guard.py tests/test_correction_tombstone.py -o addopts="" -q`
 - `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q`
 - `node --test web/tests/walks.test.js`

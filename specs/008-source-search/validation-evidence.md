@@ -17,7 +17,7 @@
 
 - 净增 **196** 条测试，全部为新增文件与新增用例，无一条既有测试被改写。
 - 两次全量运行前后 `data/wtt.db` 均不存在（最终确认 `Test-Path data/wtt.db` → `False`，`data/` 下仅 `city-packs`、`evidence`、`raw`）。
-- 日志：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish/D21-T023-full-regression.log`（末尾 `1672 passed in 219.28s` / `EXIT=0`）；基线日志 `C:/Users/mengzhe/AppData/Local/Temp/opencode/baseline-d01.log`（`1476 passed in 204.61s`）。
+- 日志：`[LOCAL_TMP]/opencode/source-search-polish/D21-T023-full-regression.log`（末尾 `1672 passed in 219.28s` / `EXIT=0`）；基线日志 `[LOCAL_TMP]/opencode/baseline-d01.log`（`1476 passed in 204.61s`）。
 
 **1.2 新增/相关测试文件逐项（pytest）**
 
@@ -43,7 +43,7 @@
 | `pnpm build`（workdir=`web`） | **exit 0**（built in 227ms） |
 | dist 产物扫描 | `web/dist/assets/chat-Cw887Q25.js` 同时命中 `/api/evidence/search` 与 `/api/evidence/online-import` |
 
-- 日志：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-node/`（`node-test.log`、`pnpm-build.log`、`dist-scan.log`、`appjs-numstat.txt`、`summary.md`）。
+- 日志：`[LOCAL_TMP]/opencode/source-search-polish-node/`（`node-test.log`、`pnpm-build.log`、`dist-scan.log`、`appjs-numstat.txt`、`summary.md`）。
 
 **1.4 OpenAPI baseline 深度比对**
 
@@ -54,7 +54,7 @@
   - 其余 **39** 条 common paths 全等（`common=39 diff=[]`），`components` 全等，`other_top_level_equal == equal`
   - 新路径方法：`/api/evidence/search` → `['get']`；`/api/evidence/online-import` → `['post']`
   - 输出 `DEEP_COMPARE_PASS=True`
-- 日志：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-contract/`（`pytest.txt`、`deep_compare.txt`、`deep_compare.py`、`state.txt`）。
+- 日志：`[LOCAL_TMP]/opencode/source-search-polish-contract/`（`pytest.txt`、`deep_compare.txt`、`deep_compare.py`、`state.txt`）。
 
 **1.5 写域复核（D24，只读执行）**
 
@@ -171,8 +171,8 @@
 
 **证据路径汇总**
 
-- 全量回归：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish/D21-T023-full-regression.log`
-- 基线：`C:/Users/mengzhe/AppData/Local/Temp/opencode/baseline-d01.log`
-- 前端/构建/dist：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-node/`（`node-test.log`、`pnpm-build.log`、`dist-scan.log`、`appjs-numstat.txt`、`summary.md`）
-- 契约/深度比对：`C:/Users/mengzhe/AppData/Local/Temp/opencode/source-search-polish-contract/`（`pytest.txt`、`deep_compare.txt`、`deep_compare.py`、`state.txt`）
+- 全量回归：`[LOCAL_TMP]/opencode/source-search-polish/D21-T023-full-regression.log`
+- 基线：`[LOCAL_TMP]/opencode/baseline-d01.log`
+- 前端/构建/dist：`[LOCAL_TMP]/opencode/source-search-polish-node/`（`node-test.log`、`pnpm-build.log`、`dist-scan.log`、`appjs-numstat.txt`、`summary.md`）
+- 契约/深度比对：`[LOCAL_TMP]/opencode/source-search-polish-contract/`（`pytest.txt`、`deep_compare.txt`、`deep_compare.py`、`state.txt`）
 - 规范：`specs/008-source-search/`（`spec.md`、`plan.md`、`data-model.md`、`contracts/evidence-search-contracts.md`、`research.md`、`quickstart.md`）、`docs/design/DESIGN-source-search.md`、`docs/decisions.md`（D-012）

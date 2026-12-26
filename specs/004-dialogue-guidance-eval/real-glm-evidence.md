@@ -3,7 +3,7 @@
 - **批准**：用户 2026-12-25「批准串行」（R1→R2）；基线提交 `40f4d4f`。
 - **模型**：`glm-4-flash`（`GLM_MODEL` / `GLM_MODEL_FALLBACK` 均在进程内强制锁定；`glm-4.7` 未使用）。
 - **凭证**：已使用共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env`，仅进程内注入；脚本、日志、本报告与回报均不含密钥明文。
-- **隔离库**：临时目录 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/isolated_db/r2_isolated.db`，`app.core.db.DB_PATH` 进程内重定向 + `sqlite3.connect` 路径守卫；`guard_hits=[]`；会话匿名（`user_id=None`）不落库。
+- **隔离库**：临时目录 `[LOCAL_TMP]/opencode/real-glm-expand-004/isolated_db/r2_isolated.db`，`app.core.db.DB_PATH` 进程内重定向 + `sqlite3.connect` 路径守卫；`guard_hits=[]`；会话匿名（`user_id=None`）不落库。
 - **调用与耗时**：真实调用 **34 次**（硬上限 `40`），总耗时 **63.471 秒**（上限 600 秒），单次重试 ≤1，失败即停；`error=None`；HTTP 调用错误 0 次。
 - **调用阶段分布**：`{'extract': 16, 'reply': 16, 'reply_reask': 2}`（16 轮 × 抽取 1 + 回复 1 = 32，另有 2 次工具被拦后的无 tools 重问）。
 - **隔离库支撑城市（只读注册表）**：长沙, 重庆, 西安, 武汉, 杭州, 成都, 广州, 南京, 北京（按 004 `g1_personas.json` 中 `supported_city=true` 的 persona 目的地集合写入最小支撑行，用于城市边界与候选生成）。
@@ -498,15 +498,15 @@
 
 | 命令（仓库根目录） | exit | 结果 | 日志 |
 |---|---:|---|---|
-| `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/run_real_glm_r2.py` | 0 | 16 轮 / 34 次真实调用 / 63.471s / `guard_hits=[]` / `error=None` | `run.log`、`raw_run.json`、`call_log.json` |
-| `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/analyze_r2.py` | 0 | 生成 `summary.json`（零模型调用） | `analyze.log`、`summary.json` |
-| `.venv/Scripts/python.exe C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/leak_scan_r2.py` | 0 | 密钥明文扫描 `leak_hits=[]` | `leak_scan.json` |
+| `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-004/run_real_glm_r2.py` | 0 | 16 轮 / 34 次真实调用 / 63.471s / `guard_hits=[]` / `error=None` | `run.log`、`raw_run.json`、`call_log.json` |
+| `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-004/analyze_r2.py` | 0 | 生成 `summary.json`（零模型调用） | `analyze.log`、`summary.json` |
+| `.venv/Scripts/python.exe [LOCAL_TMP]/opencode/real-glm-expand-004/leak_scan_r2.py` | 0 | 密钥明文扫描 `leak_hits=[]` | `leak_scan.json` |
 | `git status --porcelain -uall` | 0 | 工作树基线 40 行；写入本证据后仅 +1 行 `?? specs/004-dialogue-guidance-eval/real-glm-evidence.md` | `git_status_before_evidence.txt`、`git_status_after_evidence.txt` |
 
 ### 5.2 隔离、凭证与 DB 状态
 
 - 凭证：已使用共享凭证，仅进程内注入；`leak_hits=[]`（扫描共享 `.env` 中所有含 `KEY`/`TOKEN`/`SECRET` 的变量值在临时脚本/日志/报告与本报告中的出现次数）。
-- `sqlite3.connect` 路径守卫：`guard_hits=[]`；隔离库位于 `C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/isolated_db/r2_isolated.db`。
+- `sqlite3.connect` 路径守卫：`guard_hits=[]`；隔离库位于 `[LOCAL_TMP]/opencode/real-glm-expand-004/isolated_db/r2_isolated.db`。
 - `data/wtt.db`：**任务开始前 absent，完成后 absent**。透明留痕与时序更正：在正式脚本之前的预检阶段（2026-12-25 11:31:14），一次未安装路径守卫的只读探查（`cities.city_names()`）曾在仓库 `data/` 生成 0 字节空文件；该 0 字节文件**在正式脚本运行期间（11:33:07–11:34:10）仍存在于 `data/wtt.db` 路径**，直到正式脚本结束后才被删除。`raw_run.json:25` 的 `"real_db_absent_after_run": false` 与 `run.log:17` 的 `real_db_absent=False` 是实测；而 `run_real_glm_r2.py:382` 的 `"real_db_absent_before_run": True` 为脚本硬编码而非实测（故不以该字段作为运行前 absent 的依据）。正式脚本与 `analyze_r2.py` 均安装 `sqlite3.connect` 路径守卫且 `guard_hits=[]`，`app.core.db.DB_PATH` 已进程内指向隔离库，未对该 0 字节文件写入或改动，也未读写任何真实用户数据；最终 `data/wtt.db` absent。
 - 删除时点证据：**删除命令本身无独立带时间戳的日志**；删除前 `Get-Item data/wtt.db` 显示 `Length=0`、`CreationTime=2026/12/25 11:31:14`，删除命令输出 `REMOVED_EMPTY_ARTIFACT` 与 `DB_ABSENT=True`。据 `raw_run.json`（`run_finished=2026-12-25T11:34:10`、`real_db_absent_after_run=false`）与随后 `leak_scan.log:1` 的 `real_db_absent=True`、`leak_scan.json` 的 `real_db_absent=true` 及最终 `data/` 目录 `Test-Path data/wtt.db=False` 交叉确认：删除发生在正式脚本结束之后、首次密钥扫描之前，且删除对象为上述 0 字节空文件。
 - 密钥扫描计数口径：`leak_scan.log:1` 记录首次扫描 `SCANNED_FILES= 12`（`leak_hits= []`），最终 `leak_scan.json` 为 `scanned_files` 15 个（补扫了后续新增的日志与本证据文件等），两次结论一致，`leak_hits=[]` 仍成立。
@@ -514,7 +514,7 @@
 
 ### 5.3 证据路径
 
-- 临时根目录：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-expand-004/`
+- 临时根目录：`[LOCAL_TMP]/opencode/real-glm-expand-004/`
   - `run_real_glm_r2.py`（临时驱动）、`run.log`、`raw_run.json`（逐轮完整原始数据）、`call_log.json`（34 次调用逐次记录）
   - `analyze_r2.py`、`analyze.log`、`summary.json`（可判定观察值统计）
   - `leak_scan_r2.py`、`leak_scan.json`、`git_status_before_evidence.txt`、`git_status_after_evidence.txt`

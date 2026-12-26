@@ -230,6 +230,27 @@ test('renderOnlineResults 正常结果渲染全部 citations 不截断', () => {
   assert.ok(html.includes('本次未搜到相关公开来源') === false, '有结果时不应显示空态文案');
 });
 
+// ---------- onlineImportErrorMessage（B1：401 明确提示） ----------
+
+const onlineImportErrorMessage = (...args) => requireExport('onlineImportErrorMessage')(...args);
+
+test('onlineImportErrorMessage 401 时返回「保存证据需先登录」', () => {
+  assert.equal(
+    onlineImportErrorMessage(401, { detail: '请先登录' }),
+    '保存证据需先登录',
+  );
+  assert.equal(onlineImportErrorMessage(401, null), '保存证据需先登录');
+});
+
+test('onlineImportErrorMessage 非 401 时沿用 detail 或 HTTP 状态兜底', () => {
+  assert.equal(
+    onlineImportErrorMessage(400, { detail: [{ field: 'city', message: '城市必填' }] }),
+    'city：城市必填',
+  );
+  assert.equal(onlineImportErrorMessage(429, { detail: '请求太频繁，请稍后再试' }), '请求太频繁，请稍后再试');
+  assert.equal(onlineImportErrorMessage(500, null), 'HTTP 500');
+});
+
 // ---------- extractChatSearchQuery（T016 / K8.4 前端事件联动） ----------
 
 const extractChatSearchQuery = (...args) => requireExport('extractChatSearchQuery')(...args);

@@ -3,7 +3,7 @@
 - **批准**：用户 2026-12-25 明确批准「包 A」（只读定位与方案）
 - **执行模式**：串行；完成后交 reviewer 只读验收
 - **体量**：小（≤15 分钟，只读 + 如确需复现 ≤2 次真实调用）
-- **背景**：REAL-GLM-005 有限冒烟（4 次 `glm-4-flash`）中，纠正当刻旧值清干净，但**第二轮真实 `/api/chat` 从完整历史重新抽回「西安/兵马俑/8 小时」并把纠正后的「成都」误抽为 `origin`**，与 `scripted_logic` 有 9 项 DIFF；离线 1077 项未覆盖（假模型第二轮返回 `{}`）。证据：`specs/005-known-info-list/validation-evidence.md` §8、`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_report.json` 的 `diffs`。
+- **背景**：REAL-GLM-005 有限冒烟（4 次 `glm-4-flash`）中，纠正当刻旧值清干净，但**第二轮真实 `/api/chat` 从完整历史重新抽回「西安/兵马俑/8 小时」并把纠正后的「成都」误抽为 `origin`**，与 `scripted_logic` 有 9 项 DIFF；离线 1077 项未覆盖（假模型第二轮返回 `{}`）。证据：`specs/005-known-info-list/validation-evidence.md` §8、`[LOCAL_TMP]/opencode/real-glm-005/real_glm_report.json` 的 `diffs`。
 
 ## 目标
 
@@ -12,13 +12,13 @@
 ## 范围（只读）
 
 - 读 `app/services/conversation/prompts.py`（尤其 `:190-213` 抽取 prompt 携带当前画像与全部用户原话并要求「综合以上全部内容抽取」）、`orchestrator.py`、`models.py`、`store.py`、`profile.py`、`corrections.py`、`known_info.py`，以及 004 的 `guidance.py`/`policies.py`（只读核对不变量）。
-- 读真实冒烟产物：`C:/Users/mengzhe/AppData/Local/Temp/opencode/real-glm-005/real_glm_report.json`（`diffs` 9 项）、`real_glm.log`、`real_glm_smoke.py`；对照 `validation-evidence.md` §8。
-- 如需复现/验证假设：共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env` **仅进程内注入**，隔离库临时目录 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-a/`（显式 `C:/` 路径），**≤2 次真实调用**、失败即停；绝不写密钥明文到任何文件/回报；绝不创建或改动真实 `data/wtt.db`。
+- 读真实冒烟产物：`[LOCAL_TMP]/opencode/real-glm-005/real_glm_report.json`（`diffs` 9 项）、`real_glm.log`、`real_glm_smoke.py`；对照 `validation-evidence.md` §8。
+- 如需复现/验证假设：共享凭证 `D:\fs\workspace\projects\wtt_refactored\.env` **仅进程内注入**，隔离库临时目录 `[LOCAL_TMP]/opencode/fix-a/`（显式 `C:/` 路径），**≤2 次真实调用**、失败即停；绝不写密钥明文到任何文件/回报；绝不创建或改动真实 `data/wtt.db`。
 
 ## 写域（唯一允许写入）
 
 - 新增 `specs/005-known-info-list/dispatches/FIX-RESURRECTION-PLAN.md`（方案文档）
-- 临时复现脚本与输出仅可放 `C:/Users/mengzhe/AppData/Local/Temp/opencode/fix-a/`
+- 临时复现脚本与输出仅可放 `[LOCAL_TMP]/opencode/fix-a/`
 
 严禁改产品代码、既有测试、`tests/baseline/openapi-baseline.json`、`web/tests/walks.test.js`、`wtt_core/**`、004 文件；不 commit/push、不派生代理、不用 `git add -A`、不写 `.env` 到仓库。
 

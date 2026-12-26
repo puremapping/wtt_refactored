@@ -133,7 +133,7 @@ description: "Task list — 007 多源证据模型与交叉验证展示"
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [X] T021 [P] 全量离线回归 `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q` 全绿（0 failed）；记录通过数与耗时；运行前后 `data/wtt.db` 不存在或哈希不变（只读运行，日志可写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish/`）。
+- [X] T021 [P] 全量离线回归 `.venv/Scripts/python.exe -m pytest tests/ products/miniapp/mvp/tests/ -o addopts="" -q` 全绿（0 failed）；记录通过数与耗时；运行前后 `data/wtt.db` 不存在或哈希不变（只读运行，日志可写 `[LOCAL_TMP]/opencode/evidence-polish/`）。
 - [X] T022 [P] 前端与公开契约回归：`node --test web/tests/evidence.test.js`、`node --test web/tests/walks.test.js`、`Push-Location web; pnpm build; Pop-Location`、`.venv/Scripts/python.exe -m pytest tests/test_openapi_contract.py tests/test_frontend_contract.py tests/test_evidence_frontend.py -o addopts="" -q` 全部通过；用 `git diff -- tests/baseline/openapi-baseline.json` 核实**仅 `/api/evidence` 新增**，7 个入口与 `app.js` 未改（只读验证，`web/dist` 为忽略产物）。
 - [X] T023 写域复核与证据归档：只读跑 `git status --porcelain -uall`/`git diff --name-only` 核对禁改清单（`app/routers/chat.py`、`itinerary.py` router、`recommend.py`、`itinerary_flow.py`、`itinerary.py` service、`guidance.py`、`agent_facts.py`、`wtt_core/`、`web/src/app.js`、`app/static/app.js`、`style.css`、既有测试文件除 baseline 有意 additive 外）diff 为空；`db.py`/`main.py`/`agent_runtime.py` diff 仅本任务书 additive 段；仅新建 `specs/007-source-evidence/validation-evidence.md` 并写入 7 个 `## ` 小节（`## 1. 基线与最终测试结果`、`## 2. 证据模型与导入校验`、`## 3. 交叉验证与来源引用`、`## 4. 只读 API 与前端面板`、`## 5. 模型喂料与公开契约`、`## 6. 隔离离线与写域复核`、`## 7. 已知局限与非目标`），数字用 T021/T022 真实输出不编造。约束引用 spec SC-001～SC-006、quickstart §6/§7。
 

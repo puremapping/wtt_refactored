@@ -56,6 +56,7 @@ def _feedback_isolation(monkeypatch):
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_STEP", 0.1)
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_HALF_LIFE_DAYS", 30)
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_ANON_TTL_SECONDS", 86400)
+    monkeypatch.setattr(config, "SOURCE_FEEDBACK_ANON_MAX_ENTRIES", 5000)
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_RATE_ANON_PER_MIN", 20)
     monkeypatch.setattr(config, "SOURCE_FEEDBACK_RATE_USER_PER_MIN", 60)
     _assert_real_db_absent()
@@ -469,6 +470,42 @@ def test_clear_feedback_state_clears_anon_memory(tmp_db, t0):
     # clear_feedback_state 只清内存，不清登录用户 SQLite 记录。
     assert len(svc.list_feedback("user", "u1", now=t0)) == 1
     assert _row_count(tmp_db) == 1
+    _assert_real_db_absent()
+
+
+def test_anon_store_capacity_limit_evicts_earliest_expires(tmp_db, t0, monkeypatch):
+    """N3：_ANON_STORE 超容量时按最早 expires_at 淘汰，保证新写入能入。"""
+    svc = _svc()
+    config = _config()
+    monkeypatch.setattr(config, "SOURCE_FEEDBACK_ANON_MAX_ENTRIES", 2)
+    svc.clear_feedback_state()
+
+    svc.submit_feedback(
+        "anon", "anon_cap_0001", value="up", source_key="domain:a.com", now=t0
+    )
+    svc.submit_feedback(
+        "anon",
+        "anon_cap_0002",
+        value="up",
+        source_key="domain:b.com",
+        now=t0 + timedelta(seconds=1),
+    )
+    svc.submit_feedback(
+        "anon",
+        "anon_cap_0003",
+        value="up",
+        source_key="domain:c.com",
+        now=t0 + timedelta(seconds=2),
+    )
+
+    store = svc._ANON_STORE
+    assert len(store) == 2, f"容量上限 2，实际 {len(store)} 条"
+    assert {k[0] for k in store} == {"anon_cap_0002", "anon_cap_0003"}
+    # 最早 expires_at 的 anon_cap_0001 被淘汰，最新写入保留
+    later = t0 + timedelta(seconds=3)
+    assert svc.list_feedback("anon", "anon_cap_0001", now=later) == []
+    assert len(svc.list_feedback("anon", "anon_cap_0003", now=later)) == 1
+    assert _row_count(tmp_db) == 0
     _assert_real_db_absent()
 
 

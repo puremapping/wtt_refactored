@@ -13,7 +13,7 @@ BE-1、BE-2、FE-1、FE-2 均经 reviewer 通过（BE-2 的两组 reviewer 结�
 ## 写域（唯一允许写入）
 
 - 新增 `specs/005-known-info-list/validation-evidence.md`
-- 系统临时目录（真实 Windows 路径 `C:/Users/mengzhe/AppData/Local/Temp/opencode/polish-005/`，**显式 `C:/` 绝对路径**，禁止用 MSYS `/c/...` 被解析到 `D:\c`）：命令原文日志、退出码与通过数、构建产物检查快照。
+- 系统临时目录（真实 Windows 路径 `[LOCAL_TMP]/opencode/polish-005/`，**显式 `C:/` 绝对路径**，禁止用 MSYS `/c/...` 被解析到 `D:\c`）：命令原文日志、退出码与通过数、构建产物检查快照。
 
 ## 严禁改动
 

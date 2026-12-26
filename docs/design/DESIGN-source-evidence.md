@@ -272,6 +272,7 @@ CREATE TABLE IF NOT EXISTS evidence_records (
 
 - **薄 router 与挂载**：新建 `app/routers/evidence.py`，在 `app/main.py` 中 additive import 并在 `include_router` 元组追加 `evidence.router`（不改其他 router 顺序与既有路径）。
 - **只读公开端点**：只用 `GET`；不调用 `current_user_optional`/`require_user`（公开非个人数据、匿名可读），不写用户/事件表、不写库、不调 LLM。
+- **与写端点的鉴权边界**：`GET /api/evidence` 与 008 的 `GET /api/evidence/search` 保持匿名可读；`POST /api/evidence/online-import` 现要求登录（`require_user`，未登录返回 **401** `{"detail": "请先登录"}`，避免匿名写全局 `evidence_records` 进入 `GET /api/evidence` 与模型喂料）；前端 `web/src/evidence.js` 保存收到 401 时提示「保存证据需先登录」。
 - **Query 参数**（全部先按字符串接收并 strip）：
 
 | 参数 | 默认值 | 处理规则与 400 错误 |
@@ -300,21 +301,21 @@ CREATE TABLE IF NOT EXISTS evidence_records (
 - `tests/baseline/openapi-baseline.json` **只允许新增 `/api/evidence` 的 GET 定义**（4 个 query 参数全部可选、默认值如上；无 `response_model` 时 200 response schema 可为 `{}`，与既有端点风格一致）。
 - 实施后必须用 `git diff` 核验 baseline 只多 `/api/evidence`：`POST /api/chat` 及所有既有路径节点 diff 为空；`tests/test_openapi_contract.py` 断言代码不改、不使用 `--update-baseline` 掩盖非预期变更。
 
-### 7.3 侧栏「来源与交叉验证」面板（双路径、固定容器）
+### 7.3 侧栏「来源与交叉验证」面板（只维护 `web/`、固定容器）
 
-固定挂载容器 **`id="source-evidence-panel"`**（class `source-evidence-panel`），放在对话页右栏 `<aside class="side-pane" ...>` 的 `side-block evidence-block` 内（`<h3>来源与交叉验证</h3>`），建议位于「已获知信息清单」`known-info-block` 之后、画像块之前。双路径文件位置如下：
+固定挂载容器 **`id="source-evidence-panel"`**（class `source-evidence-panel`），放在对话页右栏 `<aside class="side-pane" ...>` 的 `side-block evidence-block` 内（`<h3>来源与交叉验证</h3>`），建议位于「已获知信息清单」`known-info-block` 之后、画像块之前。**前端只维护 `web/` 一套（Vite 入口 7 个 HTML + `web/src/*`）**，文件位置如下：
 
-| 路径 | HTML 页面与挂载片段 | 新增静态资源文件（4 个） |
+| 路径 | HTML 页面与挂载片段 | 新增静态资源文件 |
 |---|---|---|
-| **Vite 路径** | `web/chat.html`：`<head>` 加 `<link rel="stylesheet" href="/src/evidence.css">`；`<aside class="side-pane" id="trip">` 内加 `<div class="side-block evidence-block"><h3>来源与交叉验证</h3><div id="source-evidence-panel" class="source-evidence-panel"><div class="empty">加载来源中…</div></div></div>`；body 末尾加 `<script type="module" src="/src/evidence.js"></script>`（固定位置，在 `/src/known-info.js` 之后、`/src/app.js` 之前或之后均可） | `web/src/evidence.js`、`web/src/evidence.css` |
-| **模板回落路径** | `app/templates/chat.html`：`<head>` 加 `<link rel="stylesheet" href="/static/evidence.css?v={{ ASSET_V }}">`；`<aside class="side-pane">` 加同样 `id="source-evidence-panel"` 面板块；body 末尾（`/static/app.js` 之前）加 `<script src="/static/evidence.js?v={{ ASSET_V }}"></script>`（带 `ASSET_V` 版本参数，非 module） | `app/static/evidence.js`、`app/static/evidence.css` |
+| **Vite 路径（唯一维护）** | `web/chat.html`：`<head>` 加 `<link rel="stylesheet" href="/src/evidence.css">`；`<aside class="side-pane" id="trip">` 内加 `<div class="side-block evidence-block"><h3>来源与交叉验证</h3><div id="source-evidence-panel" class="source-evidence-panel"><div class="empty">加载来源中…</div></div></div>`；body 末尾加 `<script type="module" src="/src/evidence.js"></script>`（固定位置，在 `/src/known-info.js` 之后、`/src/app.js` 之前或之后均可） | `web/src/evidence.js`、`web/src/evidence.css` |
 
-- **严禁改动既有前端文件**：**不修改 `web/src/app.js`、`app/static/app.js`、`web/src/style.css`（及模板侧 `style.css`）**，不新增第 8 个页面入口，不改 7 个入口文件名与 `assets/`。
-- **零框架原生 JS**：两份 JS 行为一致。`web/src/evidence.js` 用 `export` 导出纯函数供 `node --test` 直接 import；`app/static/evidence.js` 在 IIFE 内定义同名内部函数（Node 测试以 `web/src/evidence.js` 为准）。
+- **N2 选甲（只维护 `web/`）**：早期方案曾同时维护模板回落副本（双路径），PR #2 审查后已回退——`app/templates/chat.html` 与 `app/static/app.js` 已恢复原样，`app/static/{known-info.js,known-info.css,known-info-mock.js,evidence.js,evidence.css}` 已删除；相关前端测试只断言 `web/` 与 `web/*.html` 7 个入口、`assets/` 契约。
+- **严禁改动既有前端文件**：**不修改 `web/src/app.js`、`web/src/style.css`**，不新增第 8 个页面入口，不改 7 个入口文件名与 `assets/`。
+- **零框架原生 JS**：`web/src/evidence.js` 用 `export` 导出纯函数供 `node --test` 直接 import（Node 环境不执行 DOM/fetch）；不存在 `app/static/evidence.js` 回落副本。
 
 ### 7.4 前端 JS 纯函数与展示规则
 
-- 请求端点固定常量 `/api/evidence`（如 `fetch('/api/evidence?limit=200', ...)`，路径字符串 `/api/evidence` 必须出现在两份 JS 中供静态契约测试核对）；只发 `GET`，不加 `Content-Type` 写头。
+- 请求端点固定常量 `/api/evidence`（如 `fetch('/api/evidence?limit=200', ...)`，路径字符串 `/api/evidence` 必须出现在 `web/src/evidence.js` 中供静态契约测试核对；只维护 `web/` 一套前端）；只发 `GET`，不加 `Content-Type` 写头。
 - **`escapeHtml(value) -> string`**：把 `&`、`<`、`>`、`"`、`'` 全部转义（**先转义 `&`**，避免二次转义）。**所有**插入 HTML 字符串的动态文本字段（`source_name`、`summary`、`value_label`、`source_ref`、`evidence_time`、标签等）必须经过 `escapeHtml`；`href` 属性值也经 `escapeHtml`。
 - **`safeUrl(url, isDemo) -> string`**：仅当 `url` 是非空字符串且 strip 后以 `http://` 或 `https://` 开头、不含空白/控制字符时返回该 url；其他一律返回 `""`——包括 `javascript:...`、`data:...` 以及 **`demo://...`（演示链接不生成可点击链接，按出处文本展示）**。
 - **`statusLabel(status) -> string` / `statusBadgeClass(status) -> string`**：映射 §6.2 的 5 个状态中文标签（`来源一致`/`客观事实冲突`/`主观观点分歧`/`单一来源`/`暂无证据`）与固定 CSS class（`ev-consistent` / `ev-conflicting` / `ev-divergent_opinion` / `ev-single_source` / `ev-empty`）。

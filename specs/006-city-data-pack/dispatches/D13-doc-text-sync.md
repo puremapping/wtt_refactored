@@ -9,7 +9,7 @@
 1. `docs/design/DESIGN-city-data-pack.md`
 2. `specs/006-city-data-pack/validation-evidence.md`
 
-改前先把这两个原文件原样复制备份到 `C:\Users\mengzhe\AppData\Local\Temp\opencode\b-text-sync\`（文件名不变，不覆盖已存在的不同备份则加时间后缀并记住路径）。
+改前先把这两个原文件原样复制备份到 `[LOCAL_TMP]/opencode\b-text-sync\`（文件名不变，不覆盖已存在的不同备份则加时间后缀并记住路径）。
 
 禁止修改/新建仓库内任何其他文件；禁止 `git add`/`git commit`/`git push`；零网络/LLM；不改任何测试数字。
 
@@ -44,7 +44,7 @@
 ## 验证命令（在仓库根执行）
 
 用 `.venv/Scripts/python.exe` 执行一段脚本：
-- 读取 `C:\Users\mengzhe\AppData\Local\Temp\opencode\b-text-sync\` 中的备份与当前 2 个文件，生成 `difflib.unified_diff` 并打印出来；
+- 读取 `[LOCAL_TMP]/opencode\b-text-sync\` 中的备份与当前 2 个文件，生成 `difflib.unified_diff` 并打印出来；
 - 断言 `validation-evidence.md` 中 `l.startswith("## ")` 的行数仍为 7，且 `'1340'`、`'108'`、`'1232'` 均在文中，且 `'后续 D09'` 与 `'专门断言零网络'` 不在两文中（替换后的新词在文中）。
 
 ## 回报格式（一次性）

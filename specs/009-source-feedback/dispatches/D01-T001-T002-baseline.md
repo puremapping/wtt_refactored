@@ -6,7 +6,7 @@
 
 ## 写域
 
-- **只读源码**：不修改/新建任何仓库文件；日志与临时脚本写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-feedback-baseline/`。
+- **只读源码**：不修改/新建任何仓库文件；日志与临时脚本写 `[LOCAL_TMP]/opencode/source-feedback-baseline/`。
 - 不 `git add/commit/push`；零真实网络/LLM；**绝不读取/打印 `.env`**；运行前后 `data/wtt.db`（含 `-wal`/`-shm`）必须不存在（若测试前有，只记录现象不删除，报告出来）。
 
 ## 执行内容

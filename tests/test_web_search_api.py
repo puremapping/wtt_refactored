@@ -26,6 +26,19 @@ from app.services import evidence as evidence_svc
 # 假 Key（仅测试用；文件内不含任何其他 key 串）
 FAKE_KEY = "tvly-TEST-SECRET-123"
 
+# 测试假密码（普通 ASCII 字面串，拼接避免任何占位符替换）
+TEST_PASSWORD = "test" + "-" + "pass" + "-" + "1234"
+
+
+def _login_test_user(client, email="online-import@example.test"):
+    """注册并登录测试用户（register 已自动种下登录 cookie）。"""
+    r = client.post(
+        "/api/auth/register",
+        json={"email": email, "password": TEST_PASSWORD},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["user"]
+
 CITATION_KEYS = {
     "title",
     "url",
@@ -802,12 +815,30 @@ def _bad_api_payloads():
 def test_api_online_import_invalid_payload_returns_400(
     client, body, expected_code
 ):
+    _login_test_user(client)
     resp = client.post("/api/evidence/online-import", json=body)
     _assert_http_400_with_detail(resp, expected_code)
     assert evidence_svc.query_evidence() == []
 
 
+def test_api_online_import_anonymous_returns_401_zero_write(client, tmp_db):
+    """B1：未登录提交合法 body → 401「请先登录」且零入库。"""
+    payload = {
+        "city": "成都",
+        "name": "宽窄巷子",
+        "citations": [_input_citation()],
+    }
+    resp = client.post("/api/evidence/online-import", json=payload)
+    assert resp.status_code == 401, (
+        f"匿名保存期望 401，实际 {resp.status_code}: {resp.text[:200]}"
+    )
+    assert resp.json().get("detail") == "请先登录"
+    assert evidence_svc.query_evidence() == []
+    assert _table_count(tmp_db, "evidence_records") == 0
+
+
 def test_api_online_import_success_shape_and_idempotent(client, tmp_db):
+    _login_test_user(client)
     payload = {
         "city": "成都",
         "name": "宽窄巷子",

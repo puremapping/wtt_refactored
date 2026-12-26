@@ -14,7 +14,7 @@
   - US3：`tests/test_external_agent_hardening.py` 116 项（第 1 轮 85 + 第 2 轮 31）
   - US4：`tests/test_analytics_robustness.py` 60 项（第 1 轮 35 + 第 2 轮 25）
   - US5：`products/miniapp/mvp/tests/test_context_hardening.py` 22 项（第 1 轮 20 + 第 2 轮 2）
-- 完整日志：`C:\Users\mengzhe\AppData\Local\Temp\opencode\002-full-suite-final.log`
+- 完整日志：`[LOCAL_TMP]/opencode\002-full-suite-final.log`
 
 ## T033 前端与契约回归
 

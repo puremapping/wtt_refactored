@@ -44,14 +44,14 @@ def client(tmp_db):
         yield c
 
 
-def _register(client, email, password="{{SECRET_k2p9wv7x}}"):
+def _register(client, email, password="test-pass-1234"):
     r = client.post("/api/auth/register",
                     json={"email": email, "password": password})
     assert r.status_code == 200, r.text
     return email, r.json()["user"]
 
 
-def _login(client, email, password="{{SECRET_k2p9wv7x}}"):
+def _login(client, email, password="test-pass-1234"):
     r = client.post("/api/auth/login",
                     json={"email": email, "password": password})
     assert r.status_code == 200, r.text

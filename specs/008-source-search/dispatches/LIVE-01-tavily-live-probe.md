@@ -34,7 +34,7 @@
 ## 写域
 
 - 仓库内仅新建 `specs/008-source-search/live-probe-tavily.md`。
-- 临时脚本/原始脱敏输出放 `C:/Users/mengzhe/AppData/Local/Temp/opencode/tavily-live-008/`（脚本里同样不得写 Key 原文；如需落盘中间 JSON，落盘前先做 `key` 替换为 `<REDACTED>` 的脱敏处理——只替换结果字符串，不打印原串）。
+- 临时脚本/原始脱敏输出放 `[LOCAL_TMP]/opencode/tavily-live-008/`（脚本里同样不得写 Key 原文；如需落盘中间 JSON，落盘前先做 `key` 替换为 `<REDACTED>` 的脱敏处理——只替换结果字符串，不打印原串）。
 
 ## 体量估计
 

@@ -6,7 +6,7 @@
 
 ## 写域（严格只读）
 
-- 不修改仓库任何 tracked 文件（若发现契约失败也不改 baseline，直接如实报告失败详情）；日志可写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/evidence-polish-contract/`。
+- 不修改仓库任何 tracked 文件（若发现契约失败也不改 baseline，直接如实报告失败详情）；日志可写 `[LOCAL_TMP]/opencode/evidence-polish-contract/`。
 - 不 `git add/commit/push`；零网络/LLM。并行 D20 可能正在重建 `web/dist`：若跑 `test_frontend_contract.py` 时恰遇 dist 目录短暂替换，可重试一次并注明；更好做法是先跑 Python 深度比对 baseline 再跑 pytest。
 
 ## 执行内容

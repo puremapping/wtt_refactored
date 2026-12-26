@@ -9,7 +9,7 @@
 ## 1. 定位与合规硬边界（K7）
 
 - **特性定位**：009 接在 007「多源证据模型与交叉验证」与 008「在线多源搜索与真实来源接入」之后，让用户对来源表达「有用（赞）/不靠谱（踩）/撤销」，形成**按反馈人隔离、有界、随时间半衰期衰减、可解释、可重置**的个人偏好权重。权重只影响**面板展示顺序与模型参考代表选取**，不篡改证据事实、不改交叉验证统计与结论、不改公开可信度分级。
-- **宪法 III（匿名不落库）**：登录用户反馈落 SQLite 新表 `source_feedback`；匿名访客反馈**只存进程内存 `_ANON_STORE`（带锁 + 24h 滑动 TTL）**，进程重启清空，**绝不写 `source_feedback` 表或任何 SQLite 表**。
+- **宪法 III（匿名不落库）**：登录用户反馈落 SQLite 新表 `source_feedback`；匿名访客反馈**只存进程内存 `_ANON_STORE`（带锁 + 24h 滑动 TTL + 最大容量 `SOURCE_FEEDBACK_ANON_MAX_ENTRIES` 默认 5000，写入前清过期、仍超限按最早 `expires_at` 淘汰）**，进程重启清空，**绝不写 `source_feedback` 表或任何 SQLite 表**。
 - **不改事实库与公开标签**：不修改 `evidence_records` 的 `value`、`summary`、`credibility`、`is_demo`、`source_name` 等字段，不改 `cities`/`attractions` 与用户画像/推荐/行程/引导算法。
 - **公开契约最小 additive**：`GET /api/evidence` 默认响应不变；`/api/chat` 9 个响应字段与「抽取 + 回复」两次模型调用不变；OpenAPI baseline 仅新增 3 个 path key（共 4 个 HTTP operation），其余 41 个既有 paths 与 `components` 完全相等。
 - **默认离线、密钥无涉**：自动化测试 100% 离线（`tmp_db` 临时库 + TestClient + 内存反馈存储 + 注入假时钟），零真实网络、零真实搜索 Key 依赖、零真实 LLM 调用（本特性代码不 import LLM 客户端）；测试前后 `data/wtt.db`（含 `-wal`/`-shm`）不存在。本特性**不读取 `TAVILY_API_KEY`**；匿名 `anon_id` 只在请求头/URL 参数校验范围内使用，日志不打印完整敏感会话 token；文档与 `.env.example` 不写任何真实 Key。
@@ -25,6 +25,7 @@
 | `Config.SOURCE_FEEDBACK_STEP`（`SOURCE_FEEDBACK_STEP`） | `0.1` | float | 每单位净贡献的线性步长 |
 | `Config.SOURCE_FEEDBACK_HALF_LIFE_DAYS`（`SOURCE_FEEDBACK_HALF_LIFE_DAYS`） | `30` | float | 反馈贡献衰减半衰期（天） |
 | `Config.SOURCE_FEEDBACK_ANON_TTL_SECONDS`（`SOURCE_FEEDBACK_ANON_TTL_SECONDS`） | `86400` | int | 匿名反馈内存滑动 TTL（秒，即 24h） |
+| `Config.SOURCE_FEEDBACK_ANON_MAX_ENTRIES`（`SOURCE_FEEDBACK_ANON_MAX_ENTRIES`） | `5000` | int | 匿名反馈内存 `_ANON_STORE` 最大条目数（至少 1）；写入前清过期，仍超限按最早 `expires_at` 淘汰 |
 | `Config.SOURCE_FEEDBACK_RATE_ANON_PER_MIN`（`SOURCE_FEEDBACK_RATE_ANON_PER_MIN`） | `20` | int | 匿名每分钟写反馈/重置上限 |
 | `Config.SOURCE_FEEDBACK_RATE_USER_PER_MIN`（`SOURCE_FEEDBACK_RATE_USER_PER_MIN`） | `60` | int | 登录用户每分钟写反馈/重置上限 |
 
@@ -64,7 +65,7 @@
   - 写接口（`POST /api/evidence/feedback`、`POST /api/evidence/feedback/reset`）返回 **400**，`detail` 为可读中文字符串（不含 Key/堆栈），**零写库**。
   - 读接口（`GET /api/evidence/feedback`、`GET /api/evidence/priorities`）按「空匿名主体」处理：返回 **200** 与空权重/中性结果（便于前端首次尚未生成 ID 时直接拉取）。
 - 登录请求即使带了 `X-Feedback-Anon-Id` header，后端也以登录 `user["id"]` 为准（忽略匿名头）。
-- **隔离保证**：跨主体读取/写入/重置完全不可达（测试覆盖伪造 `user_id`、伪造/他人 `anon_id`、重置他人 `source_key` 等越权尝试，结果均为他人数据 0 变化）。
+- **隔离保证**：登录用户之间、匿名与登录主体之间读取/写入/重置完全不可达（测试覆盖伪造 `user_id`、登录态带匿名头、重置他人 `source_key` 等越权尝试，结果均为他人数据 0 变化）。**匿名 ID 不是鉴权凭证**：匿名主体以 `X-Feedback-Anon-Id` 为唯一标识，知道他人匿名 ID 即可读写其匿名反馈（见 §10.1），匿名 ID 不得承载敏感信息。
 
 ---
 
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 
 - 存放于 `app/services/source_feedback.py` 模块级 `_ANON_STORE` dict + `threading.Lock` 锁保护。
 - 条目 key 为 `(anon_id, source_key, dimension)`，每条记录带 `expires_at`；每次访问在锁内清理已过期项，并在有效读写时**滑动续期 TTL**（默认 `86400` 秒 = 24h，由 `SOURCE_FEEDBACK_ANON_TTL_SECONDS` 配置）。
+- **最大容量与淘汰策略（N3 审查修复）**：容量上限 `SOURCE_FEEDBACK_ANON_MAX_ENTRIES`（默认 **5000**，至少 1）。新写匿名条目（该 key 尚不存在）前先清过期项（写入前 `_purge_expired_locked`），若仍达到上限则按**最早 `expires_at`** 逐条淘汰直到腾出位置，避免匿名写放大导致进程内存无限增长。
 - **进程重启即全部清空**，绝不写 SQLite、不跨重启保留；行为与接口语义对上层与登录主体一致（仅后端存储介质不同）。
 
 ### 4.3 三态 `up/down/clear` 设值幂等与 `updated_at` 不刷新规则
@@ -251,7 +253,7 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 ### 7.2 400（而非 FastAPI 422）、429 与写限流顺序
 
 - **手动解析 JSON 保证 400 而非 422**：POST 路由签名采用 `request: Request` 手动 `await request.json()` 解析并校验 JSON object（不用 Pydantic body 模型自动触发 FastAPI 422）；query 参数也以 `Request`/str 手动校验（与 008 风格一致），确保非法 JSON、数组/null body、非法参数一律返回 **400**（`detail` 为可读中文字符串或列表，不含堆栈/Key）。OpenAPI 节点与 baseline 自洽即可，测试断言真实 HTTP 行为。
-- **写限流器**：模块级 `_feedback_anon_limiter = SlidingWindowLimiter(config.SOURCE_FEEDBACK_RATE_ANON_PER_MIN, 60)`（匿名默认 **20/分**）与 `_feedback_user_limiter = SlidingWindowLimiter(config.SOURCE_FEEDBACK_RATE_USER_PER_MIN, 60)`（登录默认 **60/分**），窗口 60 秒；key 分别为合法 `anon_id` 与 `user["id"]`。提供 `reset_feedback_limiters()`（同步 config 当前值并清 `_hits`，与 008 `reset_web_search_limiters` 同款）供测试 monkeypatch 阈值后重置。
+- **写限流器**：模块级 `_feedback_anon_limiter = SlidingWindowLimiter(config.SOURCE_FEEDBACK_RATE_ANON_PER_MIN, 60)`（匿名默认 **20/分**）与 `_feedback_user_limiter = SlidingWindowLimiter(config.SOURCE_FEEDBACK_RATE_USER_PER_MIN, 60)`（登录默认 **60/分**），窗口 60 秒。**限流 key（N3 审查修复）**：匿名档按**客户端 IP**（`request.client.host`，无 client 时取 `"unknown"`），与 008 搜索/导入限流口径一致，**不再按 `X-Feedback-Anon-Id` 计数**（换随机匿名 header 不能绕过限流；匿名 header 仍按 §3.2 做主体标识与格式校验）；登录档按 `user["id"]`。提供 `reset_feedback_limiters()`（同步 config 当前值并清 `_hits`，与 008 `reset_web_search_limiters` 同款）供测试 monkeypatch 阈值后重置。
 - **固定处理顺序（冻结）**：**先解析主体并校验匿名 header（非法直接 400）→ 再写限流检查（超限直接 429）→ 再校验 body/query 参数（非法 400）→ 最后执行读写**。因此 400 与 429 均**零写库、零部分写入**，已存反馈权重不被破坏；读接口（GET）不消耗写限流配额。
 - 所有端点除写端点本身外均不写 `source_feedback`（匿名只写内存），且从不修改 `evidence_records`。
 
@@ -259,9 +261,9 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 
 ## 8. K6：前端纯函数、可选渲染参数与面板交互
 
-改动文件仅限双路径 `web/src/evidence.js` 与 `app/static/evidence.js`（同名函数/IIFE 内同名定义；`web/src/evidence.js` 用 `export`）、双路径 `evidence.css`（**仅追加** `.ev-fb-*` 样式，如 `.ev-fb-actions`、`.ev-fb-btn`、`.ev-fb-btn.ev-fb-active`、`.ev-pref-label`，不改既有 CSS 规则）。
+改动文件仅限 `web/src/evidence.js` 与 `web/src/evidence.css`（**仅追加** `.ev-fb-*` 样式，如 `.ev-fb-actions`、`.ev-fb-btn`、`.ev-fb-btn.ev-fb-active`、`.ev-pref-label`，不改既有 CSS 规则）。**只维护 `web/` 一套前端（N2 选甲）**：早期双路径的 `app/static/evidence.js`、`app/static/evidence.css` 已删除，不保留回落副本；`app/templates/chat.html` 与 `app/static/app.js` 已恢复原样；相关前端测试只断言 `web/` 与 `web/*.html` 7 入口、`assets/` 契约。
 
-两份 `evidence.js` 文本中均包含字符串 `/api/evidence/feedback`、`/api/evidence/feedback/reset`、`/api/evidence/priorities` 与 `X-Feedback-Anon-Id`。
+`web/src/evidence.js` 文本中包含字符串 `/api/evidence/feedback`、`/api/evidence/feedback/reset`、`/api/evidence/priorities` 与 `X-Feedback-Anon-Id`。
 
 ### 8.1 六个纯函数（名称与契约冻结）
 
@@ -290,7 +292,7 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 
 ### 8.4 前端禁改清单
 
-- **不改** `web/src/app.js`、`app/static/app.js`（两份 diff 均为空，无新增 `wtt:` 事件派发）、两份 `chat.html`、`web/src/style.css`；7 个前端入口文件集合不变。
+- **不改** `web/src/app.js`（无新增 `wtt:` 事件派发）、`web/chat.html`、`web/src/style.css`；7 个前端入口文件集合不变；`app/static/app.js` 与 `app/templates/chat.html` 已按 N2 选甲恢复原样，`app/static/{known-info.js,known-info.css,known-info-mock.js,evidence.js,evidence.css}` 已删除。
 - `web/tests/evidence.test.js` 与 `web/tests/evidence-search.test.js` 原有断言不改且全绿（验证单参调用逐字不变）。
 
 ---
@@ -315,9 +317,9 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 
 ### 10.1 已知边界（用户可感知、规格明确接受）
 
-- **匿名反馈跨重启丢失 / 清本地存储丢失**：匿名反馈只存服务端进程内存 `_ANON_STORE`（24h 滑动 TTL），服务进程重启即清空；浏览器清除 localStorage（`wtt_feedback_anon_id` 丢失）后也无法找回原匿名主体记录。引导文案提示用户登录后可长期保存。
+- **匿名反馈跨重启丢失 / 清本地存储丢失 / 容量淘汰**：匿名反馈只存服务端进程内存 `_ANON_STORE`（24h 滑动 TTL + 最大容量 `SOURCE_FEEDBACK_ANON_MAX_ENTRIES` 默认 5000，写入前清过期、仍超限按最早 `expires_at` 淘汰），服务进程重启即清空；浏览器清除 localStorage（`wtt_feedback_anon_id` 丢失）后也无法找回原匿名主体记录。引导文案提示用户登录后可长期保存。
 - **匿名主体不迁移合并到登录主体**：登录前后匿名 `anon_id` 与 `user["id"]` 是两套独立主体，匿名反馈不自动合并进账号；后续如需要再单独立项评估。
-- **匿名标识伪造只影响自身**：因权重严格按主体隔离且非全站共享，他人猜到或伪造一个 `anon_id` 只能改变该标识自己的偏好视图，无法污染其他用户或全局权重。
+- **匿名 ID 不是鉴权凭证**：`X-Feedback-Anon-Id` 只是匿名主体的标识，不是秘密、不做签名或鉴权——**知道他人匿名 ID 即可读写（含重置）其匿名反馈**（匿名 ID 仅要求匹配 `^[A-Za-z0-9_-]{8,64}$`，不得承载敏感信息）。写限流已按客户端 IP 计（见 §7.2），匿名 ID 不可被用于绕过限流；因匿名权重只影响该匿名主体的个人偏好视图、不污染他人或全局权重，且匿名反馈不落库、24h TTL / 容量淘汰后自然消失，规格接受此边界。
 
 ### 10.2 明确非目标（本特性不做）
 
@@ -326,7 +328,7 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 3. **不改 `GET /api/evidence` 默认响应与交叉验证状态**：默认接口结构、007 既有测试断言、`build_cross_checks` 的 `status`/计数/排序全部保持原样。
 4. **不做黑箱 ML 自学习 / 不调 LLM 训练或计算权重**：不做协同过滤、全局用户画像或机器学习模型；权重 100% 由公开确定性衰减 + 线性 clamp 公式计算，参数公开可查。
 5. **不改推荐、行程、引导与公开画像算法**：反馈权重只作用于来源展示优先级与显式模型参考代表预览，不进入 `/api/recommend`、行程排序或跨用户共享画像字段。
-6. **不引入额外前端入口与依赖**：不新增 HTML 页面入口，不改 `app.js`/`chat.html`/`style.css`，不新增 npm 依赖。
+6. **不引入额外前端入口与依赖**：不新增 HTML 页面入口，不改 `web/src/app.js`/`web/chat.html`/`web/src/style.css`，不新增 npm 依赖。
 
 ---
 
@@ -340,6 +342,6 @@ CREATE TABLE IF NOT EXISTS source_feedback (
 | `agent_runtime.py` / `routers/chat.py` / `orchestrator.py` | **不改** | `git diff --name-only` 不含这些文件 |
 | `evidence_records` 表数据、`credibility` 与 `is_demo` | **不被反馈修改** | 测试前后对比行内容与标签 |
 | OpenAPI baseline | **仅 +3 新 path（4 个 operation）** | `added == 3`、`removed == []`、其余 41 paths 与 `components` 全等，`/api/chat` 9 字段不变 |
-| 前端 `app.js`、`chat.html`、`style.css`、7 入口 | **不改** | diff 为空 + 007/008 前端静态测试全绿 |
+| 前端 `web/src/app.js`、`web/chat.html`、`web/src/style.css`、7 入口 | **不改** | diff 为空 + 007/008 前端静态测试全绿；只维护 `web/` 一套（`app/templates/chat.html` 与 `app/static/app.js` 已恢复原样，`app/static/{known-info.js,known-info.css,known-info-mock.js,evidence.js,evidence.css}` 已删除） |
 | `evidence.js` 旧导出与单参 `renderCitation`/`renderDimensionGroup` | **逐字不变** | `node --test web/tests/evidence.test.js web/tests/evidence-search.test.js` 全绿 |
 | 离线测试与真实库安全 | **零网络/零 LLM/零 Key 依赖** | `tmp_db` 临时库，测试前后 `data/wtt.db`（含 `-wal`/`-shm`）不存在；全量 pytest 与 node 测试全绿 |

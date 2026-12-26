@@ -20,7 +20,7 @@
 - **不抓整页全文**：只使用搜索服务返回的标题、链接、摘要片段（`content`）与可选发布时间；不请求 `include_raw_content`，不保存整篇网页全文，不复制展示受版权保护正文。
 - **不批量、不定时采集**：只按需（用户点击或单次对话请求内）查询；不做定时全量抓取、不做批量城市预热；6h 内存缓存只为省配额，不是永久快照。
 - **不新增 LLM 调用**：可信度分级与结论规则 100% 确定性纯函数；不新增第三次模型调用，不用 LLM 判摘要结论、不用 LLM 合成回答。
-- **契约最小 additive**：`/api/chat` 既有 9 个响应字段集合不变；OpenAPI baseline 仅新增 `/api/evidence/search` 与 `/api/evidence/online-import` 两条路径节点；7 个前端入口 HTML 与 `assets/` 不变；`app.js` 每份仅允许 1 行事件派发。
+- **契约最小 additive**：`/api/chat` 既有 9 个响应字段集合不变；OpenAPI baseline 仅新增 `/api/evidence/search` 与 `/api/evidence/online-import` 两条路径节点；7 个前端入口 HTML 与 `assets/` 不变；前端只维护 `web/` 一套，`web/src/app.js` 仅允许 1 行事件派发（`app/static/app.js` 已恢复原样、不再派发）。
 - **不建新表/不迁移**：在线来源复用 007 `evidence_records`（`source_kind="web"`）；搜索缓存为进程内内存结构；`app/services/evidence.py` 仅 `SOURCE_KINDS` 新增 `"web": "在线检索"`。
 - **默认离线**：自动化测试 100% 离线（fake provider 或 `httpx.MockTransport`），零真实网络、零真实 Key 依赖、零真实 LLM；测试前后 `data/wtt.db` 不存在或字节不变。
 - **密钥零泄漏**：`TAVILY_API_KEY` 只从环境/`.env` 读取，真实值绝不进仓库文件、响应、日志、异常信息、前端代码、测试输出或文档；真实 Tavily 联调须单独审批（详见 §11）。
@@ -170,16 +170,18 @@
 
 > 说明：`refresh=1` 等价 `refresh=true`，跳过缓存直接重搜上游（成功后覆盖该键缓存）；`refresh=0`/缺省/空走缓存优先语义（见 §5）。
 
-- **限流**：新 `SlidingWindowLimiter` 实例，匿名/登录两档（`WEB_SEARCH_RATE_ANON_PER_MIN` 默认 10、`WEB_SEARCH_RATE_USER_PER_MIN` 默认 30；`current_user_optional` 判登录）；超限 → **429**。
+- **限流**：新 `SlidingWindowLimiter` 实例，匿名/登录两档（`WEB_SEARCH_RATE_ANON_PER_MIN` 默认 10、`WEB_SEARCH_RATE_USER_PER_MIN` 默认 30；`current_user_optional` 判登录，匿名档 key 为客户端 IP `request.client.host`）；超限 → **429**。
+- **匿名可读**：本端点不要求登录（`current_user_optional` 只用于限流分档），匿名访客可直接搜索。
 - **200 `SearchResponse`（固定 7 键）**：`ok`、`query`、`from_cache`、`retrieved_at`、`expires_at`、`citations`（`OnlineCitation` 9 键数组）、`degraded`。成功与降级都返回 200，降级时 `ok=false, citations=[], retrieved_at=null, expires_at=null, degraded={"code","message"}`。
 
 ### 7.2 `POST /api/evidence/online-import`
 
 唯一新增写面；只写 `evidence_records`（`source_kind="web"`），不写用户/行为表。
 
+- **需登录（B1 审查修复）**：端点依赖 `require_user`，未登录返回 **401** `{"detail": "请先登录"}`——避免匿名写全局 `evidence_records` 进入 `GET /api/evidence` 与模型喂料、或覆盖同唯一键的既有记录；`GET /api/evidence`、`GET /api/evidence/search` 保持匿名可读。
 - **请求 body（JSON）**：`{city, name, citations}`；`citations` 为 list 且 **1–10 条**；每条 citation 服务端只采信 **6 个输入键**：`title`、`url`、`snippet`、`site_name`、`published_date`、`retrieved_at`（`snippet`/`site_name`/`published_date` 可空串，其余必填/格式校验同 §3.4）；**忽略**客户端传来的 `credibility`、`credibility_reason`、`rule_matches`、`dimension`、`value`（服务端重算）。
 - **校验失败 → 400** `{"detail": [...]}`，错误项含 `index`/`field`/`code`/`message`；`code` 封闭集合：`invalid_body`、`missing_field`、`invalid_url`、`invalid_time`、`out_of_range`、`too_many_citations`、`empty_citations`（`GET` 的 query 参数非法统一用 `invalid_param`）；**整批不导入**。
-- **限流同上**：超限 → 429。
+- **限流**：登录档按 `user["id"]`（`WEB_SEARCH_RATE_USER_PER_MIN` 默认 30，口径同搜索端点）；超限 → 429。
 - **成功 → 200 `OnlineImportResult`（固定 7 键）**：`ok`、`count`、`inserted`、`updated`、`unchanged`、`skipped_unmatched`、`errors`；其中 **`count == inserted + updated + unchanged`**（`count` 为生成的 evidence item 条数；每条 citation 最多可产出 2 个 item），`skipped_unmatched` 为未产出任何 item 的 citation 条数。
 
 ---
@@ -220,13 +222,14 @@
 | **G3 参数** | `args.query` 须为 str，strip 后非空，截断 ≤200 后写入 `tool_calls`；非 str/空 → 丢弃 | 同上 |
 | **G4 每轮上限** | 同一轮 `tool_calls` 中最多保留 **1 个** `web_search`（第 2 个起丢弃） | 同上 |
 | **G5 数据边界** | `blocked`（不支持城市）分支同时过滤 `web_search`（与 `generate_itinerary` 同处理）；`_try_delegate` 行为不变（`tool_calls` 非空不接管） | `orchestrator.py` blocked 分支 |
-| **G6 预算** | 执行前调 `web_search.consume_chat_budget(sid, uid)`：每会话 ≤ `WEB_SEARCH_CHAT_PER_SESSION`（默认 3）、登录用户每日（服务端本地日期 `YYYY-MM-DD`）≤ `WEB_SEARCH_CHAT_PER_USER_DAY`（默认 20）；超限 → 不调用上游、不报错，且 `routers/chat.py` 直接从 `result["tool_calls"]` 过滤掉该 `web_search` 项（避免前端误触发） | `routers/chat.py` 工具执行循环 |
-| **G7 缓存优先** | 通过闸门后执行 `web_search.search_with_cache(query, force_refresh=False)`；结果只进内存缓存（不写 DB、不追加响应字段）；同查询 6h 内不重复计费；上游降级/异常全部捕获不影响回复 | `routers/chat.py` |
+| **G6 预算** | 仅在确认会发起上游请求时扣：先 `can_use_search()`（未配置 Key 即 `not_configured`，不扣预算、不触达上游）；`is_cache_hit(query)` 命中未过期缓存不扣预算；否则调 `web_search.consume_chat_budget(sid, uid)`：每会话 ≤ `WEB_SEARCH_CHAT_PER_SESSION`（默认 3）、登录用户每日（服务端本地日期 `YYYY-MM-DD`）≤ `WEB_SEARCH_CHAT_PER_USER_DAY`（默认 20）；超限 → 不调用上游、不报错，且 `routers/chat.py` 直接从 `result["tool_calls"]` 过滤掉该 `web_search` 项（避免前端误触发） | `routers/chat.py` 工具执行循环 |
+| **G7 缓存优先** | 通过闸门后 `await asyncio.to_thread(web_search.search_with_cache, query, force_refresh=False)`（搜索为同步 `httpx` 调用，放线程池执行，不阻塞事件循环）；结果只进内存缓存（不写 DB、不追加响应字段）；同查询 6h 内不重复计费；上游降级/异常全部捕获不影响回复 | `routers/chat.py` |
 
 ### 9.1 编排行为与契约不变式
 
 - **不新增第三次模型调用**：仍为「抽取 + 回复」两次模型调用；不得为搜索增加第三次模型调用合成回答。被拦后 `reply` 与 `tool_calls` 双空且 `_raw_count>0` 时沿用既有「无 tools 重问」路径。
 - **兜底回复**：`_fallback_reply` 对 `web_search` 返回固定话术「我帮你联网查一下最新的公开信息，来源链接见右侧「来源与交叉验证」。」；模型已有正文则保留正文。
+- **聊天触发搜索只预热服务端缓存**：当轮 `reply` 正文不含搜索结果（不追加响应字段、不把搜索摘要写进回复），来源在右侧「来源与交叉验证」面板展示（前端收到 `wtt:chat-result` 后拉 `GET /api/evidence/search` 命中服务端刚写入的缓存）。
 - **响应字段**：`/api/chat` 仍为既有 **9 字段**（`session_id, reply, profile, summary, turn, ready, tool_calls, logged_in, delegated_to`）；`tool_calls` 项形如 `{"name":"web_search","args":{"query":"..."}}`。
 - **引导/接管/边界**：`web_search` 轮次 `tool_calls` 非空 → 与既有工具轮一致不进入 guided 兜底替换、不被机构接管；`blocked` 时过滤；不修改 `conv.profile` 或消息内容为搜索摘要。
 - **预算实现**：进程内 dict 计数（`_CHAT_BUDGET`，带锁）；键 `session:<sid>`（上限 `WEB_SEARCH_CHAT_PER_SESSION`）与 `user:<uid>:<YYYY-MM-DD>`（上限 `WEB_SEARCH_CHAT_PER_USER_DAY`，`uid` 为 None 只查会话档）；超限返回 False 且不增计数；`clear_chat_budget()` 供测试。
@@ -236,27 +239,27 @@
 
 ## 10. 前端联网查询区与事件联动（K6 / K8.4）
 
-### 10.1 双路径与导出函数
+### 10.1 前端导出函数（只维护 `web/`）
 
-- 两份 JS：`web/src/evidence.js`（ES module，需 `export` 供 `web/tests/evidence-search.test.js` 导入，Node 环境不得执行 DOM/fetch）与 `app/static/evidence.js`（IIFE）新增并保持一致的纯函数：
+- 只维护 `web/src/evidence.js` 一份（ES module，需 `export` 供 `web/tests/evidence-search.test.js` 导入，Node 环境不得执行 DOM/fetch）；早期双路径的 `app/static/evidence.js` 回落副本已按 N2 选甲删除。新增并保持以下纯函数：
   - `credibilityLabel(level)`：`high` → `"高可信"`、`medium` → `"中可信"`、`low` → `"低可信"`，未知回退原值；
   - `renderOnlineCitation(c, index)`；
   - `renderOnlineResults(resp)`；
   - `extractChatSearchQuery(detail)`（从聊天响应提取 `web_search` 的 `args.query`，便于 Node 单测）。
-- 两份 JS 文本均含字面量 `/api/evidence/search` 与 `/api/evidence/online-import`。
+- `web/src/evidence.js` 文本含字面量 `/api/evidence/search` 与 `/api/evidence/online-import`（前端静态测试只断言 `web/` 与 `web/*.html` 7 入口、`assets/` 契约）。
 
 ### 10.2 面板联网子区
 
 - `#source-evidence-panel` 内现有离线来源列表**上方**新增联网子区：查询输入、城市输入、对象名输入、强制刷新 checkbox、按钮「联网搜索」与「保存可判定结论为证据」、状态行、在线结果容器。
 - **不自动搜索**：仅在用户点击/提交后 `fetch`（首次渲染零上游调用、零配额）。
 - 展示：每条结果含标题（`escapeHtml` 转义）、`site_name`、`credibilityLabel(credibility)` + `credibility_reason`、`retrieved_at`（以及 `published_date` 若有）、`snippet`（转义）、`rule_matches` 标签（如「是否免费：免费」）、安全外链（`safeUrl` 仅放行 `http(s)` + `target="_blank" rel="noopener noreferrer"`）；`from_cache=true` 显示「缓存结果 · 检索于 HH:MM」；`ok=false` 显示 `degraded.message`；空结果显示「本次未搜到相关公开来源」。
-- 保存：把当前结果 citations（按 6 个输入键）与面板 `city`/`name` POST 到 `/api/evidence/online-import`；`city`/`name` 为空时前端提示必填、不发送请求；成功后重新拉取 `/api/evidence?limit=200` 刷新交叉验证区并显示导入摘要（插入/更新/跳过未判定条数）；失败显示可读错误。
-- 安全：全部动态文本 `escapeHtml`，链接仅 `safeUrl` 放行；不改 `style.css`、两份 `chat.html`、7 入口文件名与 `assets/`。
+- 保存：把当前结果 citations（按 6 个输入键）与面板 `city`/`name` POST 到 `/api/evidence/online-import`；`city`/`name` 为空时前端提示必填、不发送请求；成功后重新拉取 `/api/evidence?limit=200` 刷新交叉验证区并显示导入摘要（插入/更新/跳过未判定条数）；失败显示可读错误，收到 **401** 时提示「保存证据需先登录」（`onlineImportErrorMessage(status, data)`）。
+- 安全：全部动态文本 `escapeHtml`，链接仅 `safeUrl` 放行；不改 `web/src/style.css`、`web/chat.html`、7 入口文件名与 `assets/`（`app/templates/chat.html` 已按 N2 选甲恢复原样，只维护 `web/`）。
 
 ### 10.3 聊天事件联动（`wtt:chat-result`）
 
-- `web/src/app.js` 与 `app/static/app.js`：收到 `/api/chat` 响应后各加 **1 行** `window.dispatchEvent(new CustomEvent('wtt:chat-result', { detail: d }));`；不得添加其他逻辑，不得含 `source-evidence-panel` 字符串（保持 007 契约测试通过）。
-- `evidence.js`（两份）：挂载后 `window.addEventListener('wtt:chat-result', ...)`；若 `detail.tool_calls` 中存在 `name === 'web_search'` 且 `args.query` 非空 → 填入查询输入框并自动调用 `GET /api/evidence/search?q=<encodeURIComponent(query)>`（命中服务端刚写入的缓存，`from_cache=true` 不增上游调用），渲染结果与保存入口；**不自动保存入库**。
+- `web/src/app.js`：收到 `/api/chat` 响应后加 **1 行** `window.dispatchEvent(new CustomEvent('wtt:chat-result', { detail: d }));`；不得添加其他逻辑，不得含 `source-evidence-panel` 字符串（保持 007 契约测试通过）；`app/static/app.js` 已恢复原样、不含该派发。
+- `web/src/evidence.js`：挂载后 `window.addEventListener('wtt:chat-result', ...)`；若 `detail.tool_calls` 中存在 `name === 'web_search'` 且 `args.query` 非空 → 填入查询输入框并自动调用 `GET /api/evidence/search?q=<encodeURIComponent(query)>`（命中服务端刚写入的缓存，`from_cache=true` 不增上游调用），渲染结果与保存入口；**不自动保存入库**。
 
 ---
 
@@ -273,6 +276,6 @@
 ## 12. 契约边界与相关文档
 
 - **零变化**：`/api/chat`（含 9 字段）、`/api/evidence`、`/api/recommend`、`/api/itinerary` 既有 schema；007 交叉验证语义（一致/冲突/主观分歧/单一来源/暂无证据）；004/005 引导策略与模拟门禁；7 个前端入口与 `assets/`。
-- **有意 additive**：`tests/baseline/openapi-baseline.json` 仅新增 `/api/evidence/search`（get）与 `/api/evidence/online-import`（post）两个节点；`SOURCE_KINDS` 新增 `"web"`；`app.js` 两份各 1 行事件派发。
+- **有意 additive**：`tests/baseline/openapi-baseline.json` 仅新增 `/api/evidence/search`（get）与 `/api/evidence/online-import`（post）两个节点；`SOURCE_KINDS` 新增 `"web"`；`web/src/app.js` 1 行事件派发。
 - **权威来源**：`specs/008-source-search/data-model.md`（字段/规则/JSON 键）、`specs/008-source-search/contracts/evidence-search-contracts.md`（K1–K8）、`specs/008-source-search/research.md`（R1–R7）、`specs/008-source-search/spec.md`（FR-001–FR-017 / SC-001–SC-007）。
 - **相关设计文档**：`docs/design/DESIGN-source-evidence.md`（007 证据模型与交叉验证，在线来源接入的目标体系）、`docs/design/DESIGN-city-data-pack.md`（006 官方数据包）、`docs/decisions.md`（决策 `D-012`）。

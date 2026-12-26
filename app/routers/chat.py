@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """AI 对话路由：多轮对话入口 + 会话取回（含限流）"""
+import asyncio
 import os
 
 from fastapi import APIRouter, Depends, Request
@@ -131,16 +132,28 @@ async def chat(request: Request, user=Depends(current_user_optional)):
             }
 
         elif name == "web_search":
-            # 对话预算闸门（每会话 / 登录用户每日）；超限直接移除该工具调用，
-            # 不触达上游、不报错。预算通过则缓存优先执行，任何异常都吞掉，
-            # 不影响回复与既有 9 字段响应结构。
-            if not web_search_svc.consume_chat_budget(sid, uid):
-                result["tool_calls"] = [t for t in result["tool_calls"]
-                                        if t is not tc]
+            # 对话预算闸门（每会话 / 登录用户每日）只在确认会触达上游时扣：
+            # - 未配置 Key（not_configured）：不扣预算、不触达上游；
+            # - 缓存命中（未过期）：不扣预算，只走缓存；
+            # - 否则先 consume_chat_budget，超限直接移除该工具调用，
+            #   不触达上游、不报错；预算通过则在线程池执行搜索。
+            # 搜索任何异常都吞掉，不影响回复与既有 9 字段响应结构。
+            query = args.get("query")
+            if not web_search_svc.can_use_search():
                 continue
             try:
-                web_search_svc.search_with_cache(
-                    args.get("query"), force_refresh=False)
+                cache_hit = web_search_svc.is_cache_hit(query)
+            except Exception:
+                cache_hit = False
+            if not cache_hit:
+                if not web_search_svc.consume_chat_budget(sid, uid):
+                    result["tool_calls"] = [t for t in result["tool_calls"]
+                                            if t is not tc]
+                    continue
+            try:
+                await asyncio.to_thread(
+                    web_search_svc.search_with_cache,
+                    query, force_refresh=False)
             except Exception:
                 pass
 

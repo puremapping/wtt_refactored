@@ -82,23 +82,24 @@ def test_no_hardcoded_dist_path():
         assert "FRONTEND_DIST" in src, f"{rel} 应引用 FRONTEND_DIST"
 
 
-# ── 005 已获知信息清单前端契约（additive） ──
+# ── 005 已获知信息清单前端契约（只认 web/ 一套前端，N2 选甲） ──
 
-def test_chat_template_wires_known_info_assets_with_asset_v():
-    """对话页用 ASSET_V 挂清单资源，mock 脚本仅在 ?mock=1 时加载"""
-    src = (ROOT / "app" / "templates" / "chat.html").read_text(encoding="utf-8")
+def test_web_chat_wires_known_info_assets_without_mock_script():
+    """web/chat.html 挂清单容器与 /src 资源；mock 只能由模块按 ?mock=1 动态加载"""
+    src = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
     assert 'id="known-info"' in src
     assert 'id="known-info-error"' in src
-    assert "/static/known-info.js?v={{ ASSET_V }}" in src
-    assert "/static/known-info.css?v={{ ASSET_V }}" in src
-    assert "/static/known-info-mock.js?v={{ ASSET_V }}" in src
-    assert "{% if request.query_params.get('mock') == '1' %}<script src=\"/static/known-info-mock.js?v={{ ASSET_V }}\"></script>{% endif %}" in src
+    assert "/src/known-info.js" in src
+    assert "/src/known-info.css" in src
+    # 生产 HTML 不得直接引 mock 脚本（mock 只在 ?mock=1 时由 known-info.js 动态 import）
+    assert "known-info-mock" not in src
 
 
 def test_known_info_static_assets_follow_frozen_contract():
-    """静态模块只读 frozen K2/K3/K4 形状，不内嵌 mock 数据、不渲染模型 HTML"""
-    js = (ROOT / "app" / "static" / "known-info.js").read_text(encoding="utf-8")
-    css = (ROOT / "app" / "static" / "known-info.css").read_text(encoding="utf-8")
+    """web/src 静态模块只读 frozen K2/K3/K4 形状，不内嵌 mock 数据、不渲染模型 HTML"""
+    js = (ROOT / "web" / "src" / "known-info.js").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "src" / "known-info.css").read_text(encoding="utf-8")
+    mock = (ROOT / "web" / "src" / "known-info-mock.js").read_text(encoding="utf-8")
     assert "/api/session/{session_id}/corrections" in js
     assert "/api/session/{session_id}/known-info" in js
     for op in ("replace", "add", "remove_value", "clear"):
@@ -111,7 +112,7 @@ def test_known_info_static_assets_follow_frozen_contract():
     # mock 数据与生产默认展示隔离
     assert "大熊猫基地" not in js
     assert "ses_mock" not in js
-    assert "KnownInfoFetch" in (ROOT / "app" / "static" / "known-info-mock.js").read_text(encoding="utf-8")
+    assert "export function createMockFetch" in mock
 
 
 def test_seven_entry_html_names_and_assets_unchanged():
@@ -121,7 +122,6 @@ def test_seven_entry_html_names_and_assets_unchanged():
         "console.html", "console-denied.html", "admin.html",
     }
     assert {p.name for p in (ROOT / "web").glob("*.html")} == entries
-    assert (ROOT / "app" / "templates" / "chat.html").is_file()
     if (ROOT / "web" / "dist").is_dir():
         assert (ROOT / "web" / "dist" / "assets").is_dir()
 

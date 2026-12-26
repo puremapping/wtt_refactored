@@ -18,7 +18,7 @@
 """
 import importlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -751,6 +751,112 @@ def test_chat_api_upstream_failure_still_returns_200(chat_env):
     # 闸门通过后确实尝试过上游（失败被吞，不报错）
     assert chat_env.provider["calls"] == [SEARCH_QUERY]
     _assert_no_repo_db()
+
+
+def test_chat_api_not_configured_does_not_consume_budget(chat_env, monkeypatch):
+    """无 Key（not_configured）：/api/chat 的 web_search 不消耗预算、不触达上游。"""
+    _assert_no_repo_db()
+    from app.services import conversation as convo_mod
+    from app.services.conversation.models import Conversation
+
+    cfg = _config()
+    svc = _svc()
+    monkeypatch.setattr(cfg, "TAVILY_API_KEY", "")
+
+    def fake_chat(sid, text, **kw):
+        conv = Conversation(session_id="sess-not-configured")
+        conv.messages = [{"role": "assistant", "content": "（降级回复）"}]
+        conv.turn = 1
+        conv.tool_calls = [
+            {"name": "web_search", "args": {"query": SEARCH_QUERY}}]
+        return conv
+
+    monkeypatch.setattr(convo_mod, "chat", fake_chat)
+
+    r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == CHAT_RESPONSE_KEYS
+    assert body["session_id"] == "sess-not-configured"
+    # 未配置：零上游、预算 dict 无该会话计数
+    assert chat_env.provider["calls"] == []
+    assert _budget_dict(svc) == {}
+    assert _budget_count(svc, "session:sess-not-configured") is None
+    _assert_no_repo_db()
+
+
+def test_chat_api_cache_hit_does_not_consume_budget(chat_env):
+    """缓存命中：不消耗预算，上游 provider 不被再次调用。"""
+    _assert_no_repo_db()
+    svc = _svc()
+
+    # 预热缓存（不经过 /api/chat，不消耗预算）
+    warm = svc.search_with_cache(SEARCH_QUERY, force_refresh=False)
+    assert warm["ok"] is True
+    assert warm["from_cache"] is False
+    assert chat_env.provider["calls"] == [SEARCH_QUERY]
+    assert svc.is_cache_hit(SEARCH_QUERY) is True
+    assert _budget_dict(svc) == {}
+
+    chat_env.llm["llm"] = FakeChatLLM([
+        _tool_msg("web_search", {"query": SEARCH_QUERY})])
+    r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == CHAT_RESPONSE_KEYS
+    sid = body["session_id"]
+
+    # 缓存命中：预算不增、上游不增
+    assert chat_env.provider["calls"] == [SEARCH_QUERY]
+    assert _budget_count(svc, f"session:{sid}") is None
+    assert _budget_dict(svc) == {}
+    ws = [tc for tc in body["tool_calls"] if tc.get("name") == "web_search"]
+    assert len(ws) == 1
+    _assert_no_repo_db()
+
+
+def test_chat_api_upstream_request_consumes_budget(chat_env):
+    """真正触达上游时消耗预算（会话计数 +1）。"""
+    _assert_no_repo_db()
+    svc = _svc()
+    chat_env.llm["llm"] = FakeChatLLM([
+        _tool_msg("web_search", {"query": SEARCH_QUERY})])
+
+    r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    sid = body["session_id"]
+    assert chat_env.provider["calls"] == [SEARCH_QUERY]
+    assert _budget_count(svc, f"session:{sid}") == 1
+    _assert_no_repo_db()
+
+
+def test_is_cache_hit_helper_safe_and_expiry(monkeypatch):
+    """is_cache_hit：非法/空 query 安全返回 False；过期缓存返回 False。"""
+    svc = _svc()
+    cfg = _config()
+    monkeypatch.setattr(cfg, "TAVILY_API_KEY", FAKE_KEY)
+    monkeypatch.setattr(cfg, "WEB_SEARCH_CACHE_TTL_SECONDS", 60)
+
+    class _FakeProvider:
+        def __init__(self, client=None):
+            pass
+
+        def search(self, query, max_results=None):
+            return [_raw_citation()]
+
+    monkeypatch.setattr(svc, "TavilyProvider", _FakeProvider)
+
+    assert svc.is_cache_hit("") is False
+    assert svc.is_cache_hit("   ") is False
+    assert svc.is_cache_hit(None) is False
+    assert svc.is_cache_hit(123) is False
+    assert svc.is_cache_hit("字" * 201) is False
+    assert svc.is_cache_hit(SEARCH_QUERY) is False
+
+    assert svc.search_with_cache(SEARCH_QUERY)["ok"] is True
+    assert svc.is_cache_hit(SEARCH_QUERY) is True
+    assert svc.is_cache_hit(SEARCH_QUERY, now=datetime.now() + timedelta(days=1)) is False
 
 
 # ---------------------------------------------------------------------------

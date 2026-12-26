@@ -7,7 +7,7 @@
 
 ## 写域
 
-- **只读源码**：不修改/新建仓库任何文件；日志写 `C:/Users/mengzhe/AppData/Local/Temp/opencode/source-feedback-polish/`；不 `git add/commit/push`；零真实网络/LLM；绝不读取/打印 `.env`。
+- **只读源码**：不修改/新建仓库任何文件；日志写 `[LOCAL_TMP]/opencode/source-feedback-polish/`；不 `git add/commit/push`；零真实网络/LLM；绝不读取/打印 `.env`。
 
 ## 执行
 

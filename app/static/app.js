@@ -11,7 +11,6 @@ let mapLayer = null;
 let lastItinerary = null;
 let busy = false;
 let currentUser = null;      // 登录用户，null = 匿名
-let knownInfoPanel = null;   // 已获知信息清单（005 T009 / T014）
 
 // ────────── 基础 ──────────
 
@@ -190,13 +189,11 @@ async function send(text) {
 
   try {
     const d = await postJSON('/api/chat', { text: t, session_id: sessionId });
-    window.dispatchEvent(new CustomEvent('wtt:chat-result', { detail: d }));
 
     sessionId = d.session_id;
     removeTyping();
     addMessage('assistant', d.reply, d.delegated_to);
     renderProfile(d.profile || {});
-    if (knownInfoPanel) knownInfoPanel.refreshFromChat(d);
 
     // 匿名用户第一次生成行程后，提示登录
     if (d.logged_in === false && d.itinerary) {
@@ -411,7 +408,6 @@ function restart() {
   lastItinerary = null;
   $('#messages').innerHTML = '';
   $('#profile').innerHTML = '<div class="empty">还没开始聊</div>';
-  if (knownInfoPanel) knownInfoPanel.reset();
   hide($('#cta-block'));
   hide($('#result-block'));
   hide($('#btn-restart'));
@@ -528,7 +524,6 @@ async function loadHistory(sid) {
     hide($('#history-drawer'));
     $('#messages').innerHTML = '';
     sessionId = d.session_id;
-    if (knownInfoPanel) knownInfoPanel.load(sessionId);
     (d.messages || []).forEach((m) => {
       addMessage(m.role === 'user' ? 'user' : 'assistant', m.content, m.source);
     });
@@ -576,12 +571,6 @@ $('#btn-history').onclick = openHistory;
 $('#history-close').onclick = () => hide($('#history-drawer'));
 
 // ────────── 启动 ──────────
-
-if (window.KnownInfoUI && window.KnownInfoUI.initPanel) {
-  knownInfoPanel = window.KnownInfoUI.initPanel(document, {
-    onProfile: (p) => renderProfile(p || {}),
-  });
-}
 
 loadStats();
 greet();

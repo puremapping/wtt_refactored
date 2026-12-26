@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 import app.core.config as config
 from app.core.ratelimit import SlidingWindowLimiter
-from app.routers.deps import current_user_optional
+from app.routers.deps import current_user_optional, require_user
 from app.services import evidence as evidence_svc
 from app.services import source_feedback as source_feedback_svc
 from app.services import web_search as web_search_svc
@@ -157,9 +157,9 @@ def _invalid_body_detail(message):
 @router.post("/api/evidence/online-import")
 async def import_online_evidence(
     request: Request,
-    user=Depends(current_user_optional),
+    user=Depends(require_user),
 ):
-    """在线来源保存：JSON body → web_search.online_import；校验失败 400，成功 200。"""
+    """在线来源保存（需登录）：JSON body → web_search.online_import；未登录 401，校验失败 400，成功 200。"""
     _enforce_web_search_rate_limit(request, user)
 
     try:
@@ -234,13 +234,18 @@ def _resolve_feedback_subject(user, anon_header, *, require_valid_anon):
     return None
 
 
-def _enforce_feedback_write_rate_limit(subject):
-    """写端点限流：登录按 ``user["id"]``、匿名按匿名标识；超限 429（零写库）。"""
+def _enforce_feedback_write_rate_limit(request: Request, subject):
+    """写端点限流：登录按 ``user["id"]``、匿名按客户端 IP（与搜索/导入口径一致）；
+    超限 429（零写库）。匿名不再按 ``X-Feedback-Anon-Id`` 计数，避免换 header 绕过。
+    """
     subject_kind, subject_id = subject
-    limiter = (
-        _feedback_user_limiter if subject_kind == "user" else _feedback_anon_limiter
-    )
-    if not limiter.allow(subject_id):
+    if subject_kind == "user":
+        limiter = _feedback_user_limiter
+        key = subject_id
+    else:
+        limiter = _feedback_anon_limiter
+        key = request.client.host if request.client else "unknown"
+    if not limiter.allow(key):
         raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试")
 
 
@@ -313,7 +318,7 @@ async def submit_source_feedback(
     )
     if subject is None:
         raise HTTPException(status_code=400, detail="缺少或非法的匿名标识请求头")
-    _enforce_feedback_write_rate_limit(subject)
+    _enforce_feedback_write_rate_limit(request, subject)
 
     payload = await _read_feedback_json_object(request)
 
@@ -371,7 +376,7 @@ async def reset_source_feedback(
     )
     if subject is None:
         raise HTTPException(status_code=400, detail="缺少或非法的匿名标识请求头")
-    _enforce_feedback_write_rate_limit(subject)
+    _enforce_feedback_write_rate_limit(request, subject)
 
     payload = await _read_feedback_json_object(request, allow_empty=True)
 
