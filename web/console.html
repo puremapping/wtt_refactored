@@ -29,7 +29,7 @@
       <h1>我的智能体</h1>
       <p class="dim">
         覆盖地区决定主智能体把用户派到你这里。
-        <span class="dim">暂存于本平台，发布后可被调用。</span>
+        <span class="dim">外部智能体发布前，当前配置须通过接入测试。</span>
       </p>
     </div>
     <button id="btn-new" class="primary">+ 新建智能体</button>
@@ -41,7 +41,7 @@
 <!-- 新建 / 编辑弹窗 -->
 <div id="agent-modal" class="modal hidden">
   <div class="modal-card agent-form">
-    <button class="modal-close" id="agent-close">×</button>
+    <button class="modal-close" id="agent-close" aria-label="关闭">×</button>
     <h3 id="form-title">新建智能体</h3>
 
     <label class="fld">
@@ -84,29 +84,48 @@
     <!-- external 轨专属 -->
     <div id="fld-external" class="hidden">
       <label class="fld">
-        <span>调用地址 <em>必填</em></span>
-        <input id="a-endpoint" type="url" placeholder="https://your-agent.example.com/chat">
-        <span class="hint">
-          平台会 POST 一段 JSON 到这个地址，字段为
-          <code>question / region / context</code>；<br>
-          你返回 <code>{"answer": "..."}</code> 或纯文本都行。
-        </span>
+        <span>调用协议 <em>必填</em></span>
+        <select id="a-protocol">
+          <option value="generic">通用协议（JSON 或纯文本回答）</option>
+          <option value="dify">Dify · /v1/chat-messages</option>
+          <option value="coze">Coze · /v3/chat（未实测）</option>
+        </select>
       </label>
 
       <label class="fld">
-        <span>鉴权方式</span>
-        <input id="a-auth" type="password" placeholder="Bearer sk-xxxxx">
-        <span class="hint" id="auth-hint">
-          原样放进 Authorization 头。留空则不发送该头。保存后不再回显。
-        </span>
-        <label id="auth-clear-row" class="hidden" style="display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:#666;">
-          <input id="a-auth-clear" type="checkbox" style="width:auto;margin:0;">
-          <span>清除已保存的鉴权</span>
-        </label>
+        <span>调用地址 <em>必填</em></span>
+        <input id="a-endpoint" type="url" placeholder="https://your-agent.example.com/chat">
+        <span class="hint" id="generic-hint">通用协议会 POST 含 question、region、context 的 JSON，外站可返回 {"answer":"…"} 或纯文本。</span>
       </label>
+
+      <label class="fld">
+        <span>鉴权（Authorization 请求头）</span>
+        <input id="a-auth" type="password" autocomplete="off" aria-describedby="auth-hint">
+        <span class="hint" id="auth-hint"></span>
+      </label>
+      <label id="auth-clear-row" class="hidden">
+        <input id="a-auth-clear" type="checkbox">
+        清除已保存的鉴权（本次测试也不发送）
+      </label>
+
+      <section class="testbench" aria-labelledby="test-title">
+        <h4 id="test-title">接入测试</h4>
+        <p>按当前填写的配置向外站发送问题，请勿输入敏感信息。测试不会保存表单或发布智能体。</p>
+        <label class="fld">
+          <span>测试问题（最多 2000 字）</span>
+          <textarea id="test-question" rows="2" maxlength="2000" autocomplete="off"></textarea>
+        </label>
+        <button type="button" id="agent-test" class="primary">测试连接</button>
+        <div id="test-result" role="status" aria-live="polite" aria-atomic="true">
+          <strong id="test-outcome"></strong>
+          <div id="test-meta"></div>
+        </div>
+        <p id="coze-warning" class="hidden">Coze 适配未实测。请在发布前核对实际对话效果。</p>
+      </section>
+      <p id="publish-hint"></p>
     </div>
 
-    <div id="form-error" class="login-error"></div>
+    <div id="form-error" class="login-error" role="alert"></div>
     <button id="form-save" class="primary full">保存</button>
   </div>
 </div>

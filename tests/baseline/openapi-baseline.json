@@ -1513,6 +1513,133 @@
         }
       }
     },
+    "/api/agents/test": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Api Test Agent",
+        "description": "试调新建或编辑中的外站配置。编辑传 agent_id，省略 auth 复用已保存鉴权。",
+        "operationId": "api_test_agent_api_agents_test_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "外站试调结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "code",
+                    "error",
+                    "elapsed_ms",
+                    "tested_at"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "integer"
+                    },
+                    "tested_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "配置或测试问题不合法"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "非机构账号"
+          },
+          "404": {
+            "description": "智能体不存在或无权限"
+          },
+          "429": {
+            "description": "团队测试次数已达上限"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "question"
+                ],
+                "properties": {
+                  "agent_id": {
+                    "type": "string",
+                    "description": "仅编辑时提供"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "protocol": {
+                    "type": "string",
+                    "enum": [
+                      "generic",
+                      "dify",
+                      "coze"
+                    ]
+                  },
+                  "region": {
+                    "type": "string"
+                  },
+                  "auth": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "description": "省略复用，空串清除"
+                  },
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agents/{agent_id}": {
       "get": {
         "tags": [

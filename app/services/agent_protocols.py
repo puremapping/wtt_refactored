@@ -50,21 +50,35 @@ class Protocol:
                       context: dict, agent_id: str = "") -> dict:
         return {"question": question, "region": region, "context": context}
 
-    def parse_response(self, raw: Any) -> Optional[str]:
-        """从对方响应里抠出回答文本；抠不出来返回 None"""
-        text = _as_text(raw)
+    def parse_response(self, raw: Any, *, strict: bool = False) -> Optional[str]:
+        """正式对话保留原文兜底。接入测试用 strict 区分格式错误和空回答。"""
+        text = _as_text(raw, strict)
         if text is None:
             return None
 
-        obj = _try_json(text)
+        try:
+            obj = json.loads(text)
+        except json.JSONDecodeError:
+            # 通用协议也支持纯文本，但不能让损坏的 JSON 或 HTML 错误页测通。
+            if strict and text.startswith(("{", "[", '"', "<")):
+                raise ValueError("响应格式错误") from None
+            return text
         if isinstance(obj, dict):
+            empty = False
             for key in ("answer", "text", "content", "reply", "output"):
                 v = obj.get(key)
-                if isinstance(v, str) and v.strip():
-                    return v.strip()
-        elif isinstance(obj, str) and obj.strip():
-            return obj.strip()
+                if isinstance(v, str):
+                    if v.strip():
+                        return v.strip()
+                    empty = True
+            if strict and empty:
+                return None
+        elif isinstance(obj, str):
+            if obj.strip() or strict:
+                return obj.strip() or None
 
+        if strict:
+            raise ValueError("响应缺少文本字段")
         return text
 
 
@@ -107,12 +121,14 @@ class DifyProtocol(Protocol):
             "user": self.USER,
         }
 
-    def parse_response(self, raw: Any) -> Optional[str]:
-        text = _as_text(raw)
+    def parse_response(self, raw: Any, *, strict: bool = False) -> Optional[str]:
+        text = _as_text(raw, strict)
         if text is None:
             return None
 
         obj = _try_json(text)
+        if strict and (not isinstance(obj, dict) or not isinstance(obj.get("answer"), str)):
+            raise ValueError("Dify 响应格式错误")
         if isinstance(obj, dict):
             # Dify 出错时返回 {"code": "...", "message": "...", "status": 4xx}
             if obj.get("code") and obj.get("message") and not obj.get("answer"):
@@ -148,17 +164,23 @@ class CozeProtocol(Protocol):
             ],
         }
 
-    def parse_response(self, raw: Any) -> Optional[str]:
-        text = _as_text(raw)
+    def parse_response(self, raw: Any, *, strict: bool = False) -> Optional[str]:
+        text = _as_text(raw, strict)
         if text is None:
             return None
         obj = _try_json(text)
+        if strict and (not isinstance(obj, dict) or not isinstance(obj.get("data"), list)):
+            raise ValueError("Coze 响应格式错误")
         if isinstance(obj, dict):
             msgs = obj.get("data") or []
             if isinstance(msgs, list):
                 for m in reversed(msgs):
+                    if strict and (not isinstance(m, dict) or not isinstance(m.get("role"), str)):
+                        raise ValueError("Coze 消息格式错误")
                     if isinstance(m, dict) and m.get("role") == "assistant":
                         c = m.get("content")
+                        if strict and not isinstance(c, str):
+                            raise ValueError("Coze 回答格式错误")
                         if isinstance(c, str) and c.strip():
                             return c.strip()
         return None
@@ -169,13 +191,17 @@ class CozeProtocol(Protocol):
 # ──────────────────────────────────────────────────────────────
 
 
-def _as_text(raw: Any) -> Optional[str]:
-    if isinstance(raw, bytes):
+def _as_text(raw: Any, strict: bool = False) -> Optional[str]:
+    if isinstance(raw, (bytes, bytearray)):
         try:
             raw = raw.decode("utf-8")
         except UnicodeDecodeError:
+            if strict:
+                raise
             return None
     if not isinstance(raw, str):
+        if strict:
+            raise ValueError("外站响应必须为文本")
         return None
     text = raw.strip()
     return text or None

@@ -354,8 +354,10 @@ def test_create_and_route_builtin_end_to_end(tmp_db):
     assert agent.answer("去哪玩").text == "宽窄巷子不错。"
 
 
-def test_create_and_route_external_end_to_end(tmp_db):
+def test_create_and_route_external_end_to_end(tmp_db, monkeypatch):
     import sqlite3
+    from app.services import agent_runtime, agent_testbench
+
     conn = sqlite3.connect(tmp_db)
     _seed_team(conn, "t2", "上海文旅局")
     conn.commit()
@@ -365,6 +367,10 @@ def test_create_and_route_external_end_to_end(tmp_db):
         "t2", "u2", name="上海小助手", region="上海",
         kind="external", endpoint="https://example.com/chat",
         auth="Bearer k")
+    monkeypatch.setattr(agent_runtime, "_default_opener",
+                        fake_opener_factory('{"answer":"ok"}'))
+    result = agent_testbench.run_test("t2", {"agent_id": aid, "question": "接入测试"})
+    assert result["ok"] is True
     assert agent_svc.publish_agent(aid, "t2")["ok"] is True
 
     agent = agent_svc.find_region_agent(

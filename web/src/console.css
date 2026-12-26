@@ -15,7 +15,7 @@
 .cons-org { font-size: 14px; font-weight: 600; color: #1a1a1a; }
 
 .console-wrap {
-  max-width: 1000px;
+  width: 100%; max-width: 1000px; overflow-y: auto;
   margin: 0 auto;
   padding: 28px 24px 60px;
 }
@@ -95,6 +95,8 @@
 .ag-btn.primary-mini { background: #4c8dff; color: #fff; border-color: #4c8dff; }
 .ag-btn.primary-mini:hover { background: #3b7ae8; }
 .ag-btn.danger:hover { border-color: #ffd6da; color: #d03050; }
+.ag-btn:disabled { opacity: .55; cursor: not-allowed; }
+.ag-test { margin-bottom: 12px; color: #475569; font-size: 12px; }
 
 /* 表单弹窗 */
 .agent-form { max-width: 520px; }
@@ -102,19 +104,42 @@
 .agent-form .fld { margin-bottom: 15px; }
 .agent-form .fld span { font-size: 13px; color: #666; margin-bottom: 6px; display: block; }
 .agent-form .fld em { color: #d03050; font-style: normal; font-size: 11px; }
-.agent-form input, .agent-form textarea {
+.agent-form input, .agent-form textarea, .agent-form select {
   width: 100%; box-sizing: border-box;
-  padding: 10px 12px;
+  padding: 10px 12px; margin-bottom: 0;
   border: 1px solid #e0e3ea; border-radius: 8px;
   font-size: 14px; outline: none;
   font-family: inherit;
   background: #fafbfc;
 }
-.agent-form input:focus, .agent-form textarea:focus {
+.agent-form input:focus, .agent-form textarea:focus, .agent-form select:focus {
   background: #fff; border-color: #4c8dff;
 }
 .agent-form textarea { resize: vertical; line-height: 1.7; }
+.agent-form input:disabled { color: #687489; background: #eff1f5; }
+#auth-clear-row {
+  display: flex; align-items: center; gap: 6px;
+  margin: -6px 0 16px; font-size: 13px; color: #455469;
+}
+#a-auth-clear { width: auto; }
 .hint { display: block; font-size: 11px; color: #aaa; margin-top: 5px; }
+
+/* 外站接入测试 */
+.testbench {
+  background: #f5f8ff; border: 1px solid #dce5fa; border-radius: 10px;
+  padding: 14px; color: #42516a; font-size: 13px;
+}
+.testbench h4 { color: #1b375f; margin-bottom: 4px; font-size: 15px; }
+.testbench .fld { margin: 12px 0 6px; }
+.testbench textarea { background: #fff; }
+#agent-test { background: #235ec7; }
+#agent-test:not(:disabled):hover { background: #184aa5; }
+#test-result { margin-top: 12px; overflow-wrap: anywhere; }
+#test-result[data-state="pass"] strong { color: #08714c; }
+#test-result[data-state="fail"] strong { color: #ae2439; }
+#test-meta { font-size: 12px; }
+#coze-warning { margin-top: 8px; color: #914909; }
+#publish-hint { margin: 12px 0 4px; font-size: 13px; color: #475569; }
 
 .login-error { color: #d03050; font-size: 13px; min-height: 18px; margin-bottom: 8px; }
 

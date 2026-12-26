@@ -237,12 +237,19 @@ def test_switching_kind_after_creation(agency_client):
 # 发布准入：两条轨不同条件（API 层再确认一次）
 # ──────────────────────────────────────────────────────────────
 
-def test_publish_external_without_prompt_succeeds(agency_client):
+def test_publish_external_without_prompt_succeeds(agency_client, monkeypatch):
     """外部轨不要求 prompt —— 人设是对方那边的事"""
+    from app.services import agent_runtime
+
     agency_client.post("/api/agents", json={
         "name": "外部", "region": "上海", "kind": "external",
         "endpoint": "https://x/chat"})
     aid = agency_client.get("/api/agents").json()["items"][0]["id"]
+
+    monkeypatch.setattr(agent_runtime, "_default_opener", lambda *_: b'{"answer":"ok"}')
+    result = agency_client.post("/api/agents/test", json={
+        "agent_id": aid, "question": "接入测试"})
+    assert result.status_code == 200 and result.json()["ok"]
 
     r = agency_client.post(f"/api/agents/{aid}/publish")
     assert r.status_code == 200 and r.json()["ok"]
