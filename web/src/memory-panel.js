@@ -164,13 +164,27 @@ if (typeof document !== 'undefined') {
         : '<div class="ltm-empty dim">暂无待确认的偏好候选</div>';
     }
 
+    const AUTO_LOAD_FAIL_MSG = '自动提取开关读取失败，请刷新重试';
+    let autoLoadFailed = false;
+
     async function loadAutoExtract() {
       if (!autoToggle) return;
       try {
         const data = await api('/api/memories/auto-extract');
         autoToggle.checked = Boolean(data && data.enabled);
-      } catch (_) {
-        // 列表加载失败时由 refreshAll 统一提示，开关保持原状态
+        // 读取成功恢复可用；仅当当前提示仍是本开关读取失败提示时清掉，避免覆盖其它操作结果提示
+        autoToggle.disabled = false;
+        autoLoadFailed = false;
+        if (msgEl && msgEl.textContent === AUTO_LOAD_FAIL_MSG) setMsg('');
+      } catch (err) {
+        autoToggle.disabled = true;
+        if (err && err.status === 401) {
+          autoLoadFailed = false;
+          handleError(err);
+          return;
+        }
+        autoLoadFailed = true;
+        setMsg(AUTO_LOAD_FAIL_MSG);
       }
     }
 
@@ -182,7 +196,8 @@ if (typeof document !== 'undefined') {
         ]);
         renderMemories(memData.items || []);
         renderCandidates(candData.items || []);
-        setMsg('');
+        // 开关读取仍失败时保留其轻提示（防并行 refreshAll 抢先返回把失败提示抹掉）
+        if (!autoLoadFailed) setMsg('');
         return true;
       } catch (err) {
         handleError(err);

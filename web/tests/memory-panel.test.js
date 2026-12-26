@@ -320,7 +320,14 @@ test('AUTO-2：web/me.html 保留固定节点与文案，移除手填会话 ID �
     assert.ok(html.includes(keep), 'web/me.html 应保留/新增 ' + keep);
   }
   assert.ok(html.includes('对话后自动整理长期记忆候选'), '开关标签文案应明确自动整理');
-  assert.ok(html.includes('对话后自动整理候选，确认后才会成为长期记忆'), '面板应明确确认后才成为长期记忆');
+  const hintMatch = html.match(/<p class="ltm-auto-hint">([^<]+)<\/p>/);
+  assert.ok(hintMatch, '应存在唯一常驻提示节点 ltm-auto-hint');
+  const hint = hintMatch[1];
+  assert.ok(hint.includes('自动'), '常驻提示应含「自动」关键语义');
+  assert.ok(hint.includes('确认后'), '常驻提示应含「确认后」关键语义');
+  assert.ok(hint.includes('对话后系统会自动整理偏好候选'), '常驻提示应说明默认开启的自动整理');
+  assert.ok(hint.includes('只有你点确认或编辑确认后才会记入长期记忆'), '常驻提示应明确确认后才记入长期记忆');
+  assert.equal(html.split(hint).length - 1, 1, '常驻提示文案应只在 ltm-auto-hint 出现一次，避免重复漂移');
   for (const removed of ['ltm-session-input', 'ltm-btn-extract', '会话 ID：', '从会话提取偏好候选']) {
     assert.ok(!html.includes(removed), 'web/me.html 不应包含 ' + removed);
   }
@@ -467,6 +474,74 @@ test('AUTO-2：内存 DOM 下自动加载候选/记忆/开关状态，开关 POS
     assert.ok(nodes['ltm-msg'].textContent.includes('自动提取未开启'),
       '提示应反映未开启而非误报已开启');
     assert.ok(!nodes['ltm-msg'].textContent.includes('已开启：'), '不得按本地请求值误提示已开启');
+  } finally {
+    globalThis.document = origDocument;
+    globalThis.fetch = stubFetch;
+  }
+});
+
+test('PR14-FIX-B：GET /api/memories/auto-extract 失败置灰并提示，后续读取成功恢复可用', async () => {
+  const stubFetch = globalThis.fetch;
+  const origDocument = globalThis.document;
+  const nodes = {
+    'pane-longterm': fakeEl('pane-longterm'),
+    'me-content': fakeEl('me-content', 'div', []),
+    'ltm-msg': fakeEl('ltm-msg'),
+    'ltm-list': fakeEl('ltm-list'),
+    'ltm-candidates': fakeEl('ltm-candidates'),
+    'ltm-auto-extract': fakeEl('ltm-auto-extract', 'input'),
+    'ltm-btn-refresh': fakeEl('ltm-btn-refresh', 'button'),
+  };
+  const tabBtn = fakeEl('tab-longterm', 'button');
+  globalThis.document = {
+    getElementById: (id) => nodes[id] || null,
+    querySelector: (sel) => (sel === '.me-tab[data-pane="longterm"]' ? tabBtn : null),
+  };
+
+  const state = { getStatus: 500, listDelayMs: 20 };
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/memories/auto-extract' && (!opts.method || opts.method === 'GET')) {
+      if (state.getStatus !== 200) {
+        return { ok: false, status: state.getStatus, json: async () => ({ detail: '服务端错误' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) };
+    }
+    if (url === '/api/memories' || url === '/api/memories/candidates') {
+      if (state.listDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, state.listDelayMs));
+      }
+      return { ok: true, status: 200, json: async () => ({ items: [] }) };
+    }
+    throw new Error('unexpected fetch: ' + url);
+  };
+
+  try {
+    await import('../src/memory-panel.js?fixb=get-fail');
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // 初始 GET 500：列表晚于开关返回成功也不应把开关失败提示抹掉
+    assert.equal(nodes['ltm-auto-extract'].disabled, true, 'GET 500 后开关 checkbox 应置灰');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'),
+      'GET 500 后 ltm-msg 应出现读取失败提示');
+
+    // 重进面板（页签点击）仍失败：保持置灰与提示
+    tabBtn.dispatch('click');
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(nodes['ltm-auto-extract'].disabled, true, '重进面板 GET 仍失败时开关保持置灰');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'), '重进面板失败提示保留');
+
+    // 后续 GET 成功（点刷新触发 loadAll）：恢复可用并清掉失败提示
+    state.getStatus = 200;
+    nodes['ltm-btn-refresh'].dispatch('click');
+    await flush();
+    assert.equal(nodes['ltm-auto-extract'].disabled, false, '后续 GET 成功后 checkbox 恢复可用');
+    assert.equal(nodes['ltm-auto-extract'].checked, true, '后续 GET 成功后回写服务端开关状态');
+    assert.ok(!nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'), '恢复后读取失败提示应清除');
+
+    // 确认/删除等列表刷新不影响正常恢复后的 ltm-msg 行为（refreshAll 成功清空提示）
+    assert.equal(nodes['ltm-msg'].textContent, '', '正常恢复后 refreshAll 保持原有清空列表提示逻辑');
   } finally {
     globalThis.document = origDocument;
     globalThis.fetch = stubFetch;

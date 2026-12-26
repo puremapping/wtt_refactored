@@ -97,6 +97,7 @@ SOURCE_FEEDBACK_RATE_USER_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_USE
 MEMORY_RATE_USER_PER_MIN = int(os.environ.get("MEMORY_RATE_USER_PER_MIN", "60"))
 
 # ---- 对话后自动提取候选（010 AUTO-1）----
+# 默认策略：方案甲默认开启，配面板明确提示与确认门禁（配合显式规则降噪减少误伤）。
 # 总开关：关闭后所有用户都不自动提取；用户级开关另存于 memory_auto_extract 表。
 # 自动提取只生成 pending 候选，绝不自动确认；独立限流，不消耗其他业务配额。
 MEMORY_AUTO_EXTRACT_ENABLED = os.environ.get(

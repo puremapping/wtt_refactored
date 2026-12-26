@@ -172,18 +172,30 @@ async def chat(request: Request, user=Depends(current_user_optional)):
                 pass
 
     # 对话后自动提取 pending 候选（方案甲：绝不自动确认，不改长期记忆/会话画像/事件）
-    # 匿名零触发、零库写；整包吞异常，绝不影响 /api/chat 既有 9 字段响应与错误行为。
+    # 匿名零触发、零库写；共用一次自动提取限流判定，两个刷新路径各自隔离异常，
+    # 并放到工作线程执行（内部每次新建 sqlite 连接），不阻塞事件循环、不影响 9 字段响应。
     if uid:
         try:
-            if (
+            should_auto_extract = (
                 getattr(config, "MEMORY_AUTO_EXTRACT_ENABLED", True)
-                and memory_svc.auto_extract_enabled(uid)
+                and await asyncio.to_thread(memory_svc.auto_extract_enabled, uid)
                 and _auto_extract_limiter.allow(str(uid))
-            ):
-                memory_svc.refresh_candidates({"id": uid}, sid)
-                memory_svc.refresh_explicit_memory_intents({"id": uid}, sid)
+            )
         except Exception:
-            pass
+            should_auto_extract = False
+        if should_auto_extract:
+            try:
+                await asyncio.to_thread(
+                    memory_svc.refresh_candidates, {"id": uid}, sid
+                )
+            except Exception:
+                pass
+            try:
+                await asyncio.to_thread(
+                    memory_svc.refresh_explicit_memory_intents, {"id": uid}, sid
+                )
+            except Exception:
+                pass
 
     return result
 

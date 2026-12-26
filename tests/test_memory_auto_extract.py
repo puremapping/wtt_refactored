@@ -159,7 +159,7 @@ def _rows(table, user_id=None):
     """直连临时库读表；表不存在返回 []。"""
     assert table in (
         "memory_candidates", "long_term_memories", "memory_auto_extract",
-        "events", "sessions",
+        "memory_rejected_items", "events", "sessions",
     )
     try:
         with db.connect() as conn:
@@ -354,6 +354,7 @@ def test_auto_extract_exception_is_swallowed(chat_env, monkeypatch):
         raise RuntimeError("auto extract failed")
 
     monkeypatch.setattr(memory_svc, "refresh_candidates", _boom)
+    monkeypatch.setattr(memory_svc, "refresh_explicit_memory_intents", _boom)
     body = _do_chat(chat_env)
     _assert_nine_fields(body, logged_in=True)
     assert _rows("memory_candidates") == []
@@ -712,4 +713,537 @@ def test_explicit_renshao_not_misclassified_as_avoid(chat_env):
     less = svc._extract_explicit_from_message("你记住少安排排队")
     assert len(less) == 1 and less[0]["field"] == "avoid" and less[0]["value"] == "排队"
     assert _rows("long_term_memories") == []
+    _assert_no_repo_db()
+
+
+# ---------------------------------------------------------------------------
+# 八、PR14-FIX-A：R1 rejected 不复活（3 条 owner 路径）与重置口径
+# ---------------------------------------------------------------------------
+
+
+def _save_profile_session(session_id, profile, messages, user_id="uA"):
+    conv = Conversation(
+        session_id=session_id,
+        created_at=datetime.now().isoformat(timespec="seconds"),
+        profile=dict(profile),
+        messages=[{"role": "user", "content": t} for t in messages],
+    )
+    save_session(conv, user_id)
+    return conv
+
+
+def _pending_values_for(items, field):
+    return [
+        c["value"] for c in items
+        if c["field"] == field and c["status"] == "pending"
+    ]
+
+
+def test_r1_path1_rejected_avoid_not_revived_by_union_same_session(tmp_db):
+    import app.services.long_term_memory as svc
+
+    sid = "sess_r1_union_same"
+    _save_profile_session(sid, {"avoid": ["早起"]}, ["我讨厌早起"])
+    cands = svc.refresh_candidates({"id": "uA"}, sid)
+    avoid_vals = _pending_values_for(cands, "avoid")
+    assert avoid_vals == [["早起"]]
+    cid = next(c["id"] for c in cands if c["field"] == "avoid")
+    svc.act_on_candidate("uA", cid, "reject")
+
+    rejected_rows = _rows("memory_rejected_items", "uA")
+    assert len(rejected_rows) == 1
+    assert rejected_rows[0]["field"] == "avoid"
+    assert json.loads(rejected_rows[0]["item_key"]) == "早起"
+
+    # 拒绝后同会话画像变为并集 ["早起", "排队"]，并追加「我讨厌排队」
+    _save_profile_session(
+        sid, {"avoid": ["早起", "排队"]}, ["我讨厌早起", "我讨厌排队"]
+    )
+    from_profile = svc.refresh_candidates({"id": "uA"}, sid)
+    assert _pending_values_for(from_profile, "avoid") == [["排队"]]
+    from_explicit = svc.refresh_explicit_memory_intents({"id": "uA"}, sid)
+    assert _pending_values_for(from_explicit, "avoid") == [["排队"]]
+
+    pending_rows = [
+        r for r in _rows("memory_candidates", "uA") if r["status"] == "pending"
+    ]
+    assert len(pending_rows) == 1
+    assert json.loads(pending_rows[0]["value"]) == ["排队"]
+    assert _rows("long_term_memories") == []
+    _assert_no_repo_db()
+
+
+def test_r1_path2_rejected_interest_not_revived_by_profile_expansion(tmp_db):
+    import app.services.long_term_memory as svc
+
+    sid = "sess_r1_interest_expand"
+    _save_profile_session(sid, {}, ["你记住我喜欢摄影"])
+    cands = svc.refresh_explicit_memory_intents({"id": "uA"}, sid)
+    assert _pending_values_for(cands, "interests") == [["摄影"]]
+    cid = next(c["id"] for c in cands if c["field"] == "interests")
+    svc.act_on_candidate("uA", cid, "reject")
+
+    # 先只重提被拒项：仍保持 rejected，不生成 pending
+    _save_profile_session(sid, {"interests": ["摄影"]}, ["你记住我喜欢摄影"])
+    assert _pending_values_for(
+        svc.refresh_candidates({"id": "uA"}, sid), "interests"
+    ) == []
+    assert _pending_values_for(
+        svc.refresh_explicit_memory_intents({"id": "uA"}, sid), "interests"
+    ) == []
+
+    # 画像 interests 扩为 ["摄影", "徒步"] → 新候选只含保留项「徒步」，绝不含「摄影」
+    _save_profile_session(
+        sid, {"interests": ["摄影", "徒步"]},
+        ["你记住我喜欢摄影", "我也喜欢徒步"],
+    )
+    assert _pending_values_for(
+        svc.refresh_candidates({"id": "uA"}, sid), "interests"
+    ) == [["徒步"]]
+    assert _pending_values_for(
+        svc.refresh_explicit_memory_intents({"id": "uA"}, sid), "interests"
+    ) == [["徒步"]]
+    _assert_no_repo_db()
+
+
+def test_r1_path3_cross_session_and_cross_user_rejected_isolation(tmp_db):
+    import app.services.long_term_memory as svc
+
+    s1 = "sess_r1_cross_1"
+    s2 = "sess_r1_cross_2"
+    sb = "sess_r1_cross_b"
+    _save_profile_session(s1, {"avoid": ["早起"]}, ["我讨厌早起"])
+    c1 = svc.refresh_candidates({"id": "uA"}, s1)
+    svc.act_on_candidate("uA", c1[0]["id"], "reject")
+
+    # 同用户跨新会话重说同一句（画像与显式两路均测）→ 零重插 pending
+    _save_profile_session(s2, {"avoid": ["早起"]}, ["我讨厌早起"])
+    assert svc.refresh_candidates({"id": "uA"}, s2) == []
+    assert svc.refresh_explicit_memory_intents({"id": "uA"}, s2) == []
+    assert [
+        r for r in _rows("memory_candidates", "uA") if r["session_id"] == s2
+    ] == []
+
+    # 拒绝记录按 user_id 隔离：uB 说同样的话仍可正常建议
+    _save_profile_session(sb, {"avoid": ["早起"]}, ["我讨厌早起"], user_id="uB")
+    b_cands = svc.refresh_candidates({"id": "uB"}, sb)
+    assert _pending_values_for(b_cands, "avoid") == [["早起"]]
+    _assert_no_repo_db()
+
+
+def test_r1_scalar_rejected_filter_and_delete_clear_reset(tmp_db):
+    import app.services.long_term_memory as svc
+
+    # 标量字段：reject pace=紧凑 后跨会话不复活，非被拒新值不受影响
+    sp = "sess_r1_scalar_pace"
+    _save_profile_session(sp, {"pace": "紧凑"}, ["我喜欢紧凑"])
+    c = svc.refresh_candidates({"id": "uA"}, sp)[0]
+    svc.act_on_candidate("uA", c["id"], "reject")
+    assert svc._filter_rejected("uA", "pace", "紧凑") is None
+    assert svc._filter_rejected("uA", "pace", "松散") == "松散"
+    sp2 = "sess_r1_scalar_pace2"
+    _save_profile_session(sp2, {"pace": "紧凑"}, ["我还是喜欢紧凑"])
+    assert svc.refresh_candidates({"id": "uA"}, sp2) == []
+
+    # delete_memory 清理该 field 的拒绝记录 → 之后可重新建议（不影响其他 field）
+    s_mem = "sess_r1_del_mem"
+    _save_profile_session(s_mem, {"avoid": ["爬山"]}, ["我不爬山"])
+    for item in svc.refresh_candidates({"id": "uA"}, s_mem):
+        if item["field"] == "avoid":
+            mem = svc.act_on_candidate("uA", item["id"], "confirm")["memory"]
+    s_rej = "sess_r1_del_rej"
+    _save_profile_session(s_rej, {"avoid": ["早起"]}, ["我讨厌早起"])
+    rej_c = next(
+        x for x in svc.refresh_candidates({"id": "uA"}, s_rej)
+        if x["field"] == "avoid"
+    )
+    svc.act_on_candidate("uA", rej_c["id"], "reject")
+    assert _rows("memory_rejected_items", "uA")
+
+    assert svc.delete_memory("uA", mem["id"]) is True
+    # 仅清理 avoid 字段的拒绝记录；此前 pace 字段的拒绝记录不受影响
+    assert [
+        r for r in _rows("memory_rejected_items", "uA") if r["field"] == "avoid"
+    ] == []
+    assert any(
+        r["field"] == "pace" for r in _rows("memory_rejected_items", "uA")
+    )
+    after_del = svc.refresh_candidates({"id": "uA"}, s_rej)
+    assert _pending_values_for(after_del, "avoid") == [["早起"]]
+
+    # clear_memories 清空本人全部拒绝记录、不影响他人；之后也可重新建议
+    for item in after_del:
+        if item["field"] == "avoid":
+            svc.act_on_candidate("uA", item["id"], "reject")
+    sb = "sess_r1_clear_b"
+    _save_profile_session(sb, {"avoid": ["人多"]}, ["我讨厌人多"], user_id="uB")
+    b_c = svc.refresh_candidates({"id": "uB"}, sb)[0]
+    svc.act_on_candidate("uB", b_c["id"], "reject")
+    assert _rows("memory_rejected_items", "uA")
+
+    assert svc.clear_memories("uA") >= 0
+    assert _rows("memory_rejected_items", "uA") == []
+    assert len(_rows("memory_rejected_items", "uB")) == 1
+    s_new = "sess_r1_clear_new"
+    _save_profile_session(s_new, {"avoid": ["早起"]}, ["我讨厌早起"])
+    assert _pending_values_for(
+        svc.refresh_candidates({"id": "uA"}, s_new), "avoid"
+    ) == [["早起"]]
+    _assert_no_repo_db()
+
+
+# ---------------------------------------------------------------------------
+# 九、PR14-FIX-A：R2 owner 原话参数化降噪 + 方案甲默认开启注释
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "他讨厌挤地铁",
+    "她不喜欢排队",
+    "受不了我室友",
+    "我不是不喜欢博物馆",
+    "我不讨厌早起",
+    "他让我记住他喜欢早起",
+    "你记住我不是不喜欢博物馆",
+])
+def test_owner_avoid_noise_and_relay_cases_produce_no_candidate(chat_env, text):
+    import app.services.long_term_memory as svc
+
+    extracted = svc._extract_explicit_from_message(text)
+    assert all(i["field"] != "avoid" for i in extracted)
+    assert all(i["field"] != "interests" for i in extracted)
+    body = _post_explicit_chat(chat_env, text, extract={})
+    rows = [
+        r for r in _rows("memory_candidates", "uA")
+        if r["session_id"] == body["session_id"]
+    ]
+    assert rows == [], f"降噪用例不应落候选: {text} -> {rows}"
+    _assert_no_repo_db()
+
+
+def test_owner_relay_utterance_produces_no_interests_or_avoid(chat_env):
+    import app.services.long_term_memory as svc
+
+    text = "他让我记住他喜欢早起"
+    assert svc._extract_explicit_from_message(text) == []
+    body = _post_explicit_chat(chat_env, text, extract={})
+    rows = [
+        r for r in _rows("memory_candidates", "uA")
+        if r["session_id"] == body["session_id"]
+    ]
+    assert rows == []
+    _assert_no_repo_db()
+
+
+@pytest.mark.parametrize("text", ["千万不要去购物店", "千万别去购物店"])
+def test_owner_shopping_store_pair_both_produce_clean_avoid(chat_env, text):
+    import app.services.long_term_memory as svc
+
+    items = svc._extract_explicit_from_message(text)
+    assert [(i["field"], i["value"]) for i in items] == [("avoid", "购物店")]
+    body = _post_explicit_chat(chat_env, text, extract={})
+    vals = _pending_values_for(
+        [
+            {**r, "value": json.loads(r["value"])}
+            for r in _rows("memory_candidates", "uA")
+            if r["session_id"] == body["session_id"]
+        ],
+        "avoid",
+    )
+    assert vals == [["购物店"]]
+    _assert_no_repo_db()
+
+
+@pytest.mark.parametrize("text", ["别忘带伞", "别忘了带伞"])
+def test_remind_umbrella_still_zero_output(chat_env, text):
+    import app.services.long_term_memory as svc
+
+    assert svc._extract_explicit_from_message(text) == []
+    body = _post_explicit_chat(chat_env, text, extract={})
+    assert [
+        r for r in _rows("memory_candidates", "uA")
+        if r["session_id"] == body["session_id"]
+    ] == []
+    assert (
+        "`别忘` 仅在子句能解析为具体偏好值时产候选，纯提醒事项（如带伞）不产"
+        in (svc.refresh_explicit_memory_intents.__doc__ or "")
+    )
+    _assert_no_repo_db()
+
+
+def test_config_comment_keeps_plan_a_default_on_with_gate():
+    source = (REPO_ROOT / "app" / "core" / "config.py").read_text(encoding="utf-8")
+    assert "方案甲默认开启，配面板明确提示与确认门禁" in source
+
+
+# ---------------------------------------------------------------------------
+# 十、PR14-FIX-A：非阻塞后端修复（独立异常隔离 + to_thread + 纯 SELECT 读开关）
+# ---------------------------------------------------------------------------
+
+
+def test_refresh_candidates_failure_still_runs_explicit_in_thread(
+        chat_env, monkeypatch):
+    import threading
+
+    import app.services.long_term_memory as memory_svc
+
+    main_tid = threading.get_ident()
+    state = {"profile_called": 0, "explicit_threads": []}
+    real_explicit = memory_svc.refresh_explicit_memory_intents
+
+    def _boom_profile(*args, **kwargs):
+        state["profile_called"] += 1
+        raise RuntimeError("profile extract boom")
+
+    def _wrapped_explicit(*args, **kwargs):
+        state["explicit_threads"].append(threading.get_ident())
+        return real_explicit(*args, **kwargs)
+
+    monkeypatch.setattr(memory_svc, "refresh_candidates", _boom_profile)
+    monkeypatch.setattr(
+        memory_svc, "refresh_explicit_memory_intents", _wrapped_explicit
+    )
+
+    body = _post_explicit_chat(chat_env, "你记住，我不喜欢排队", extract={})
+    _assert_nine_fields(body, logged_in=True)
+    assert state["profile_called"] == 1
+    assert len(state["explicit_threads"]) == 1
+    assert state["explicit_threads"][0] != main_tid, "显式刷新应在 to_thread 工作线程执行"
+    # 两条刷新路径复用同一次自动提取限流配额
+    assert len(chat_env.chat_router._auto_extract_limiter._hits.get("uA", [])) == 1
+
+    av = _pending_for_field(_rows("memory_candidates", "uA"), "avoid")
+    assert len(av) == 1 and json.loads(av[0]["value"]) == ["排队"]
+    assert _rows("long_term_memories") == []
+    _assert_no_repo_db()
+
+
+def test_auto_extract_enabled_read_is_pure_select_no_ddl_or_commit(
+        chat_env, monkeypatch):
+    import app.services.long_term_memory as memory_svc
+
+    assert not _table_exists("memory_auto_extract")
+
+    real_ensure = memory_svc._ensure_auto_extract_table
+
+    def _forbid_ddl(*args, **kwargs):
+        raise AssertionError("读开关禁止执行建表 DDL")
+
+    monkeypatch.setattr(
+        memory_svc, "_ensure_auto_extract_table", _forbid_ddl
+    )
+    traced = []
+    real_connect = db.connect
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _traced_connect():
+        with real_connect() as conn:
+            conn.set_trace_callback(lambda stmt: traced.append(stmt))
+            yield conn
+
+    monkeypatch.setattr(db, "connect", _traced_connect)
+    assert memory_svc.auto_extract_enabled("uA") is True
+    r = chat_env.client.get("/api/memories/auto-extract")
+    assert r.status_code == 200 and r.json() == {"ok": True, "enabled": True}
+    assert not _table_exists("memory_auto_extract"), "GET 未建表时也不得写库建表"
+
+    # 写函数负责建表，之后读开关与 GET 均只发纯 SELECT、无 DDL / 写库语句
+    monkeypatch.setattr(memory_svc, "_ensure_auto_extract_table", real_ensure)
+    r2 = chat_env.client.post("/api/memories/auto-extract", json={"enabled": False})
+    assert r2.status_code == 200 and r2.json()["enabled"] is False
+    assert _table_exists("memory_auto_extract")
+    traced.clear()
+    assert memory_svc.auto_extract_enabled("uA") is False
+    r3 = chat_env.client.get("/api/memories/auto-extract")
+    assert r3.status_code == 200 and r3.json() == {"ok": True, "enabled": False}
+    sqls = [s.strip().upper() for s in traced]
+    assert any(s.startswith("SELECT") for s in sqls)
+    assert not any(
+        s.startswith(("CREATE", "INSERT", "UPDATE", "DELETE", "COMMIT"))
+        for s in sqls
+    ), f"读开关产生写库语句: {traced}"
+    _assert_no_repo_db()
+
+
+# ---------------------------------------------------------------------------
+# 十一、终验回归：跨会话已有 pending 不复活被拒项 + R2 两处漏网
+# ---------------------------------------------------------------------------
+
+
+def _candidate_id_by_field(cands, field):
+    return next(c["id"] for c in cands if c["field"] == field)
+
+
+def test_r1_cross_session_existing_pending_not_revived_after_reject(chat_env):
+    import app.services.long_term_memory as svc
+
+    s_b = "sess_r1_guard_B"
+    s_a = "sess_r1_guard_A"
+    _save_profile_session(s_b, {"avoid": ["早起"]}, ["我讨厌早起"])
+    b_cands = svc.refresh_candidates({"id": "uA"}, s_b)
+    b_id = _candidate_id_by_field(b_cands, "avoid")
+    assert _pending_values_for(b_cands, "avoid") == [["早起"]]
+
+    _save_profile_session(s_a, {"avoid": ["早起"]}, ["我讨厌早起"])
+    a_cands = svc.refresh_candidates({"id": "uA"}, s_a)
+    svc.act_on_candidate("uA", _candidate_id_by_field(a_cands, "avoid"), "reject")
+
+    # 再触发 B 刷新（画像与显式两路）→ 旧 pending 已在 reject 同事务内清理，不重插
+    svc.refresh_candidates({"id": "uA"}, s_b)
+    svc.refresh_explicit_memory_intents({"id": "uA"}, s_b)
+
+    r = chat_env.client.get("/api/memories/candidates")
+    assert r.status_code == 200
+    assert all("早起" not in c["value_text"] for c in r.json()["items"])
+    assert all(
+        "早起" not in (row["value"] or "")
+        for row in _rows("memory_candidates", "uA") if row["status"] == "pending"
+    )
+
+    # 直接确认 B 旧候选 → 已清理 404 或被守卫拒绝 400，绝不写入长期记忆
+    r_confirm = chat_env.client.post(
+        f"/api/memories/candidates/{b_id}", json={"action": "confirm"}
+    )
+    assert r_confirm.status_code in (400, 404), r_confirm.text
+    assert _rows("long_term_memories", "uA") == []
+    all_cands = _rows("memory_candidates", "uA")
+    assert all(
+        "早起" not in (row["value"] or "")
+        for row in all_cands if row["status"] == "pending"
+    )
+    # 仅 A 会话那条 rejected 历史行保留「早起」；不存在可复活/可确认的同值行
+    rejected_rows = [r for r in all_cands if "早起" in (r["value"] or "")]
+    assert all(r["status"] == "rejected" and r["session_id"] == s_a for r in rejected_rows)
+    _assert_no_repo_db()
+
+
+def test_r1_reject_prunes_other_pending_partial_overlap(chat_env):
+    import app.services.long_term_memory as svc
+
+    s_b = "sess_r1_prune_B"
+    s_a = "sess_r1_prune_A"
+    _save_profile_session(
+        s_b, {"avoid": ["早起", "排队"]}, ["我讨厌早起，也讨厌排队"]
+    )
+    b_cands = svc.refresh_candidates({"id": "uA"}, s_b)
+    b_row = next(c for c in _rows("memory_candidates", "uA") if c["session_id"] == s_b)
+    assert json.loads(b_row["value"]) == ["早起", "排队"]
+
+    _save_profile_session(s_a, {"avoid": ["早起"]}, ["我讨厌早起"])
+    a_cands = svc.refresh_candidates({"id": "uA"}, s_a)
+    svc.act_on_candidate("uA", _candidate_id_by_field(a_cands, "avoid"), "reject")
+
+    rows_b = [r for r in _rows("memory_candidates", "uA") if r["session_id"] == s_b]
+    assert len(rows_b) == 1 and rows_b[0]["status"] == "pending"
+    assert json.loads(rows_b[0]["value"]) == ["排队"]
+    assert rows_b[0]["evidence"] == b_row["evidence"]
+
+    res = svc.act_on_candidate("uA", _candidate_id_by_field(b_cands, "avoid"), "confirm")
+    assert res["memory"]["value"] == ["排队"]
+    assert _rows("long_term_memories", "uA")[0]["value"] == '["排队"]'
+    _assert_no_repo_db()
+
+
+def test_r1_dirty_pending_guard_and_confirm_fail_closed(chat_env):
+    import app.services.long_term_memory as svc
+
+    s_a = "sess_r1_dirty_A"
+    s_b = "sess_r1_dirty_B"
+    _save_profile_session(s_a, {"avoid": ["早起"]}, ["我讨厌早起"])
+    a_cands = svc.refresh_candidates({"id": "uA"}, s_a)
+    svc.act_on_candidate("uA", _candidate_id_by_field(a_cands, "avoid"), "reject")
+
+    # 模拟旧库残留脏 pending 行（未经 reject 同事务清理）
+    dirty_id = "mc_dirty_legacy_row"
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO memory_candidates "
+            "(id, user_id, session_id, field, value, evidence, status, created_at, decided_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, '')",
+            (dirty_id, "uA", s_b, "avoid", '["早起"]', "dirty", "2026-12-26T15:00:00"),
+        )
+
+    r = chat_env.client.get("/api/memories/candidates")
+    assert r.status_code == 200
+    assert all("早起" not in c["value_text"] for c in r.json()["items"])
+    assert svc.list_candidates("uA") == []
+
+    # 确认守卫：脏候选含被拒项 → ValueError / 400、零写库
+    with pytest.raises(ValueError):
+        svc.act_on_candidate("uA", dirty_id, "confirm")
+    r_confirm = chat_env.client.post(
+        f"/api/memories/candidates/{dirty_id}", json={"action": "confirm"}
+    )
+    assert r_confirm.status_code == 400, r_confirm.text
+    assert _rows("long_term_memories", "uA") == []
+    _assert_no_repo_db()
+
+
+@pytest.mark.parametrize("text,cleaned", [
+    ("受不了我男朋友", "男朋友"),
+    ("受不了我同事", "同事"),
+    ("受不了我朋友", "朋友"),
+    ("受不了我室友", "室友"),
+])
+def test_r2_interpersonal_targets_strip_my_prefix_and_skip(chat_env, text, cleaned):
+    import app.services.long_term_memory as svc
+
+    assert svc._clean_explicit_target(f"我{cleaned}") == cleaned
+    assert svc._extract_explicit_from_message(text) == []
+    body = _post_explicit_chat(chat_env, text, extract={})
+    assert [
+        r for r in _rows("memory_candidates", "uA")
+        if r["session_id"] == body["session_id"]
+    ] == []
+    _assert_no_repo_db()
+
+
+def test_r2_remember_double_negative_not_polluting_interests(chat_env):
+    import app.services.long_term_memory as svc
+
+    text = "你记住我不是不喜欢博物馆"
+    assert svc._extract_explicit_from_message(text) == []
+    body = _post_explicit_chat(chat_env, text, extract={})
+    assert [
+        r for r in _rows("memory_candidates", "uA")
+        if r["session_id"] == body["session_id"]
+    ] == []
+    _assert_no_repo_db()
+
+
+def test_r1_edit_confirm_rejects_partial_overlap_with_rejected_item(chat_env):
+    import app.services.long_term_memory as svc
+
+    s_rej = "sess_r1_edit_reject"
+    _save_profile_session(s_rej, {"avoid": ["早起"]}, ["我讨厌早起"])
+    rej_cands = svc.refresh_candidates({"id": "uA"}, s_rej)
+    svc.act_on_candidate("uA", _candidate_id_by_field(rej_cands, "avoid"), "reject")
+
+    s_edit = "sess_r1_edit_confirm"
+    _save_profile_session(s_edit, {"avoid": ["排队"]}, ["我讨厌排队"])
+    edit_cands = svc.refresh_candidates({"id": "uA"}, s_edit)
+    cid = _candidate_id_by_field(edit_cands, "avoid")
+    before_cands = _rows("memory_candidates", "uA")
+    before_mems = _rows("long_term_memories", "uA")
+
+    # 编辑确认传入含被拒项「早起」的并集 → 400，零写库
+    r_bad = chat_env.client.post(
+        f"/api/memories/candidates/{cid}",
+        json={"action": "confirm", "value": ["早起", "排队"]},
+    )
+    assert r_bad.status_code == 400, r_bad.text
+    assert _rows("memory_candidates", "uA") == before_cands
+    assert _rows("long_term_memories", "uA") == before_mems
+
+    # 仅含保留项的编辑确认仍正常 200
+    r_ok = chat_env.client.post(
+        f"/api/memories/candidates/{cid}",
+        json={"action": "confirm", "value": ["排队"]},
+    )
+    assert r_ok.status_code == 200, r_ok.text
+    assert r_ok.json()["memory"]["value"] == ["排队"]
+    assert _rows("long_term_memories", "uA")[0]["value"] == '["排队"]'
+    assert "早起" not in json.dumps(_rows("long_term_memories", "uA"), ensure_ascii=False)
     _assert_no_repo_db()

@@ -104,9 +104,15 @@ def test_me_html_fixed_node_ids():
         f'{ME_HTML} 缺少自动提取 checkbox 控件'
     )
     assert '对话后自动整理长期记忆候选' in html, f'{ME_HTML} 缺少自动提取开关标签文案'
-    assert '对话后自动整理候选，确认后才会成为长期记忆' in html, (
-        f'{ME_HTML} 缺少自动整理/确认后才生效文案'
+    hint_match = re.search(r'<p class="ltm-auto-hint">([^<]+)</p>', html)
+    assert hint_match, f'{ME_HTML} 缺少唯一常驻提示节点 ltm-auto-hint'
+    hint = hint_match.group(1)
+    assert '自动' in hint and '确认后' in hint, (
+        f'{ME_HTML} 的 ltm-auto-hint 应含「自动」与「确认后」关键语义：{hint}'
     )
+    assert '对话后系统会自动整理偏好候选' in hint, 'ltm-auto-hint 应说明默认开启的自动整理'
+    assert '只有你点确认或编辑确认后才会记入长期记忆' in hint, 'ltm-auto-hint 应明确确认后才生效'
+    assert html.count(hint) == 1, f'{ME_HTML} 常驻提示文案重复出现，应只保留唯一节点：{hint}'
     for removed in ("ltm-session-input", "ltm-btn-extract"):
         assert removed not in html, f'{ME_HTML} 不应再包含手填会话 ID/提取按钮 {removed}'
     js = _read_text("web/src/memory-panel.js")

@@ -3,7 +3,8 @@
 """长期记忆候选与确认机制（010 US1：候选生成、确认、拒绝与查询；AUTO-1：自动提取开关）。
 
 约束：
-- 仅操作 ``memory_candidates``、``long_term_memories`` 与 ``memory_auto_extract`` 三张表，不写 ``events``；
+- 仅操作 ``memory_candidates``、``long_term_memories``、``memory_auto_extract``
+  与 ``memory_rejected_items`` 表，不写 ``events``；
 - 会话加载只调公开 ``load_session_for_actor``，不读 ``.env``、零网络/LLM；
 - 所有 SQL 强制 ``user_id=?`` 归属过滤；先校验参数与值再写库（非法零写库）；
 - 不打含记忆/证据原文的日志。
@@ -93,11 +94,21 @@ CREATE TABLE IF NOT EXISTS memory_auto_extract (
 )
 """
 
+_REJECTED_ITEMS_DDL = """
+CREATE TABLE IF NOT EXISTS memory_rejected_items (
+    user_id  TEXT NOT NULL,
+    field    TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    PRIMARY KEY (user_id, field, item_key)
+)
+"""
+
 
 def _ensure_tables(conn) -> None:
-    """兜底建两张长期记忆表（幂等，随当前写事务提交）。"""
+    """兜底建长期记忆与拒绝项明细表（幂等，随当前写事务提交）。"""
     conn.execute(_CANDIDATE_DDL)
     conn.execute(_MEMORY_DDL)
+    conn.execute(_REJECTED_ITEMS_DDL)
 
 
 def _ensure_auto_extract_table(conn) -> None:
@@ -106,18 +117,20 @@ def _ensure_auto_extract_table(conn) -> None:
 
 
 def auto_extract_enabled(user_id) -> bool:
-    """用户级自动提取开关：无记录默认 True，且受 config 总开关约束。"""
+    """用户级自动提取开关：纯 SELECT 读取，无记录/未建表默认 True，受 config 总开关约束。"""
     if not bool(getattr(config, "MEMORY_AUTO_EXTRACT_ENABLED", True)):
         return False
     uid = str(user_id or "").strip()
     if not uid:
         return False
-    with db.connect() as conn:
-        _ensure_auto_extract_table(conn)
-        row = conn.execute(
-            "SELECT enabled FROM memory_auto_extract WHERE user_id=?",
-            (uid,),
-        ).fetchone()
+    try:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT enabled FROM memory_auto_extract WHERE user_id=?",
+                (uid,),
+            ).fetchone()
+    except sqlite3.OperationalError:
+        return True
     return True if row is None else bool(row["enabled"])
 
 
@@ -309,13 +322,86 @@ def _list_candidates_conn(conn, user_id: str, session_id=None) -> list[dict]:
         ).fetchall()
     mem_map = _load_memory_map(conn, user_id)
     items = []
+    try:
+        has_rejected_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_rejected_items'"
+        ).fetchone() is not None
+    except sqlite3.OperationalError:
+        has_rejected_table = False
+
     for r in rows:
+        raw_val = json.loads(r["value"])
+        if has_rejected_table:
+            filtered = _filter_rejected(user_id, r["field"], raw_val, conn=conn)
+            if filtered is None:
+                continue  # 防御旧库残留脏 pending 行：过滤后为空/同当前记忆则跳过
+            if filtered != raw_val:
+                patched = dict(r)
+                patched["value"] = json.dumps(filtered, ensure_ascii=False)
+                r = patched
         c = _candidate_to_dict(r, mem_map.get(r["field"]))
         if c["field"] in mem_map and json.loads(mem_map[c["field"]]) == c["value"]:
             continue  # 与当前记忆值完全相等的 pending 项不返回
         items.append(c)
     items.sort(key=lambda c: _FIELD_ORDER.get(c["field"], len(MEMORY_FIELDS)))
     return items
+
+
+def _item_key(item) -> str:
+    """被拒项规范化键：与标量/列表项一一对应，不受 JSON 排版差异影响。"""
+    return json.dumps(item, ensure_ascii=False, sort_keys=True)
+
+
+def _filter_rejected_conn(conn, user_id, field, value, *, allow_current_memory=False):
+    rejected_keys = {
+        r["item_key"]
+        for r in conn.execute(
+            "SELECT item_key FROM memory_rejected_items WHERE user_id=? AND field=?",
+            (str(user_id), field),
+        ).fetchall()
+    }
+    if field in LIST_MEMORY_FIELDS:
+        if not isinstance(value, list):
+            return None
+        filtered = [x for x in value if _item_key(x) not in rejected_keys]
+        if not filtered:
+            return None
+        if not allow_current_memory:
+            mem_row = conn.execute(
+                "SELECT value FROM long_term_memories WHERE user_id=? AND field=?",
+                (user_id, field),
+            ).fetchone()
+            if mem_row is not None:
+                try:
+                    if json.loads(mem_row["value"]) == filtered:
+                        return None
+                except (ValueError, TypeError):
+                    pass
+        return filtered
+    return None if _item_key(value) in rejected_keys else value
+
+
+def _filter_rejected(user_id, field, value, conn=None, *, allow_current_memory=False):
+    """过滤已被拒项：列表剔除被拒项（空或等于已生效记忆返回 None），标量被拒返回 None。
+
+    刷新路径传入当前事务 ``conn``，使过滤与 upsert 同事务完成；独立调用时自建只读连接。
+    ``allow_current_memory=True`` 仅用于确认守卫：只判被拒项，不把「与已生效值相同」误判为被拒。
+    """
+    if conn is not None:
+        return _filter_rejected_conn(
+            conn, user_id, field, value,
+            allow_current_memory=allow_current_memory,
+        )
+    try:
+        with db.connect() as own_conn:
+            return _filter_rejected_conn(
+                own_conn, user_id, field, value,
+                allow_current_memory=allow_current_memory,
+            )
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            return value
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -364,8 +450,12 @@ def refresh_candidates(user: dict, session_id: str, *, now=None) -> list[dict]:
         _ensure_tables(conn)
         for item in extracted:
             f = item["field"]
-            val = item["value"]
+            val = _filter_rejected(user_id, f, item["value"], conn=conn)
+            if val is None:
+                continue  # 全部被拒或过滤后等于当前记忆 → 不生成/不复活候选
             ev = item["evidence"]
+            if val != item["value"]:
+                ev = find_evidence_snippet(conv.messages, f, val)[:EVIDENCE_MAX_LEN]
             json_text = json.dumps(val, ensure_ascii=False)
 
             mem_row = conn.execute(
@@ -413,8 +503,8 @@ def refresh_candidates(user: dict, session_id: str, *, now=None) -> list[dict]:
 
 _REMEMBER_TRIGGER_RE = re.compile(r"(你记住|记住我|记住|别忘了|别忘)")
 _NEG_PREFIX_RE = re.compile(
-    r"(别再给我(?:安排|推荐|去)?|别给我(?:安排|推荐)?|别再(?:安排|推荐)|"
-    r"不喜欢|最讨厌|讨厌|受不了|千万不要|不要|别安排|别推荐|别去|不爱吃|不爱|不吃|不去)"
+    r"(千万别|千万不要|别再给我(?:安排|推荐|去)?|别给我(?:安排|推荐)?|别再(?:安排|推荐)|"
+    r"不喜欢|最讨厌|讨厌|受不了|不要|别安排|别推荐|别去|不爱吃|不爱|不吃|不去)"
 )
 _POS_PREFIX_RE = re.compile(
     r"(我特别喜欢|我非常喜欢|我很喜欢|我超爱|我喜欢)"
@@ -423,12 +513,42 @@ _POS_LIKE_WORD_RE = re.compile(r"(喜欢|超爱|最爱|偏好|爱)")
 _PACE_WORD_RE = re.compile(r"(紧凑|适中|松散)")
 # 否定结构：排除「人少」「小众」等含「少」的非否定词组，保留「少安排/少去/少推荐」真否定
 _NEG_SIGNAL_RE = re.compile(r"(?:少安排|少去|少推荐|不|别)")
+# 双重否定 / 非否定豁免片段：判否定前等长屏蔽（保留字符下标以便回溯原文切片）
+_NEG_EXEMPTION_RE = re.compile(
+    r"(?:不是不喜欢|没有不喜欢|没不喜欢|并不讨厌|不是讨厌|不是不|不讨厌|没有讨厌|并非不)"
+)
+# 触发短语紧邻第三人称主语时不视为用户本人偏好
+_THIRD_PERSON_BEFORE_RE = re.compile(
+    r"(?:男朋友|女朋友|他|她|它|朋友|室友|舍友|同事|同学|家人|老公|老婆|孩子|父母|爸妈|男友|女友)\s*$"
+)
+# 他人代述信号（「他让我记住他喜欢早起」等）整句跳过
+_THIRD_PARTY_RELAY_RE = re.compile(
+    r"(?:他|她|它|朋友|室友|舍友|同事|同学|家人|老公|老婆|孩子)(?:让我|告诉我|叫我)"
+)
+# 纯人称 / 非旅行对象黑名单（人际词不做 avoid 目标）
+_NON_TRAVEL_AVOID_TARGETS = frozenset({
+    "室友", "舍友", "男朋友", "女朋友", "男友", "女友", "老公", "老婆",
+    "对象", "爸妈", "父母", "爸爸", "妈妈", "孩子", "同事", "同学", "朋友",
+    "老板", "上司", "别人", "人家",
+})
 _CLAUSE_SEP_RE = re.compile(r"[，,。！!？?；;\n]")
 _TRAILING_TONE_RE = re.compile(r"[了啦吧啊呀呢哦，。、！？!?,.\s]+$")
 
 
+def _mask_neg_exemptions(text: str) -> str:
+    return _NEG_EXEMPTION_RE.sub(lambda m: " " * len(m.group(0)), text)
+
+
+def _first_personal_neg_match(pattern, text: str):
+    """返回首个非紧邻第三人称主语的否定匹配。"""
+    for m in pattern.finditer(text):
+        if not _THIRD_PERSON_BEFORE_RE.search(text[:m.start()]):
+            return m
+    return None
+
+
 def _clean_explicit_target(raw) -> str:
-    """清洗触发词后的目标短语：截断子句、去尾部语气词/标点、去占位词。"""
+    """清洗触发词后的目标短语：截断子句、去尾部语气词/标点、去「去」前缀与占位词。"""
     if not isinstance(raw, str):
         return ""
     s = _CLAUSE_SEP_RE.split(raw.strip(), maxsplit=1)[0].strip()
@@ -438,7 +558,14 @@ def _clean_explicit_target(raw) -> str:
         s = _TRAILING_TONE_RE.sub("", s).strip()
     if s.startswith("我的") and len(s) > 2:
         s = s[2:].strip()
-    return clean_field_value(s)
+    elif s.startswith("我") and len(s) > 1:
+        s = s[1:].strip()
+    if s.startswith("去"):
+        s = s[1:].strip()
+    cleaned = clean_field_value(s)
+    if cleaned.startswith("去"):
+        cleaned = cleaned[1:].strip()
+    return cleaned
 
 
 def _explicit_evidence(text, max_len: int = EVIDENCE_MAX_LEN) -> str:
@@ -451,9 +578,11 @@ def _explicit_evidence(text, max_len: int = EVIDENCE_MAX_LEN) -> str:
     return snippet
 
 
-def _valid_explicit_item(item) -> bool:
-    """候选项硬闸：字符串、≤60 字、非占位、非敏感、无 ≥11 连续数字、过校验。"""
+def _valid_explicit_item(item, field="avoid") -> bool:
+    """候选项硬闸：字符串、≤60 字、非占位（avoid 另排人称对象）、非敏感、无长数字、过校验。"""
     if not isinstance(item, str) or not item or len(item) > MAX_ITEM_LEN:
+        return False
+    if field == "avoid" and any(kw in item for kw in _NON_TRAVEL_AVOID_TARGETS):
         return False
     if is_sensitive(item) or _LONG_DIGIT_RUN_RE.search(item):
         return False
@@ -471,6 +600,8 @@ def _extract_explicit_from_message(text: str) -> list[dict]:
     if not isinstance(text, str) or not text.strip():
         return []
     text = text.strip()
+    if _THIRD_PARTY_RELAY_RE.search(text):
+        return []
     ev = _explicit_evidence(text)
     results = []
 
@@ -484,40 +615,43 @@ def _extract_explicit_from_message(text: str) -> list[dict]:
         if not body:
             return results
 
-        neg_match = _NEG_PREFIX_RE.search(body)
-        if _NEG_SIGNAL_RE.search(body) or neg_match is not None:
+        masked_body = _mask_neg_exemptions(body)
+        neg_match = _first_personal_neg_match(_NEG_PREFIX_RE, masked_body)
+        sig = _first_personal_neg_match(_NEG_SIGNAL_RE, masked_body)
+        if neg_match is not None or sig is not None:
             if neg_match is not None:
                 raw = body[neg_match.end():]
             else:
-                sig = _NEG_SIGNAL_RE.search(body)
                 raw = body[sig.end():]
                 raw = re.sub(r"^(?:喜欢|爱)", "", raw)
             item = _clean_explicit_target(raw)
-            if _valid_explicit_item(item):
+            if _valid_explicit_item(item, "avoid"):
                 results.append({"field": "avoid", "value": item, "evidence": ev})
             return results
 
-        if _POS_LIKE_WORD_RE.search(body):
-            pace_match = _PACE_WORD_RE.search(body)
+        # 正向分支同样在等长屏蔽后的 masked_body 上定位，再按同下标回切原文；
+        # 避免「你记住我不是不喜欢博物馆」在豁免片段中误搜到「喜欢」。
+        if _POS_LIKE_WORD_RE.search(masked_body):
+            pace_match = _PACE_WORD_RE.search(masked_body)
             if pace_match is not None:
                 results.append({
                     "field": "pace", "value": pace_match.group(0), "evidence": ev
                 })
                 return results
-            lm = _POS_LIKE_WORD_RE.search(body)
+            lm = _POS_LIKE_WORD_RE.search(masked_body)
             item = _clean_explicit_target(body[lm.end():])
-            if _valid_explicit_item(item):
+            if _valid_explicit_item(item, "interests"):
                 results.append({
                     "field": "interests", "value": item, "evidence": ev
                 })
             return results
-        # 「记住」句无法确定字段 → 不猜、不生成
+        # 「记住 / 别忘」句无法确定具体偏好值 → 不猜、不生成（如纯提醒「别忘带伞」）
         return results
 
-    neg_match = _NEG_PREFIX_RE.search(text)
+    neg_match = _first_personal_neg_match(_NEG_PREFIX_RE, _mask_neg_exemptions(text))
     if neg_match is not None:
         item = _clean_explicit_target(text[neg_match.end():])
-        if _valid_explicit_item(item):
+        if _valid_explicit_item(item, "avoid"):
             results.append({"field": "avoid", "value": item, "evidence": ev})
         return results
 
@@ -530,7 +664,7 @@ def _extract_explicit_from_message(text: str) -> list[dict]:
             })
             return results
         item = _clean_explicit_target(text[pos_match.end():])
-        if _valid_explicit_item(item):
+        if _valid_explicit_item(item, "interests"):
             results.append({"field": "interests", "value": item, "evidence": ev})
     return results
 
@@ -540,8 +674,10 @@ def refresh_explicit_memory_intents(user: dict, session_id: str, *, now=None) ->
 
     - 仅写 ``memory_candidates``（``UNIQUE(user_id, session_id, field)`` 复用既有 upsert）；
     - 列表字段合并：已生效记忆 ∪ 上游画像合法列表项 ∪ 显式命中项（保序去重），
-      防覆盖已确认记忆与本轮上游画像项，合并后同已生效值则跳过；
-    - 拒绝同值不复活、非 pending 重置 pending 并清空 decided_at、保留首次 created_at。
+      防覆盖已确认记忆与本轮上游画像项，合并后统一经 ``_filter_rejected`` 剔除被拒项；
+    - 拒绝项持久记忆在 ``memory_rejected_items``，跨会话/不同值并集均不复活被拒项；
+    - 非 pending 重置 pending 并清空 decided_at、保留首次 created_at（重置后值绝不含被拒项）；
+    - `别忘` 仅在子句能解析为具体偏好值时产候选，纯提醒事项（如带伞）不产。
     """
     if not isinstance(user, dict) or not user.get("id"):
         raise ValueError("用户身份不合法")
@@ -641,6 +777,9 @@ def refresh_explicit_memory_intents(user: dict, session_id: str, *, now=None) ->
                 except ValueError:
                     continue
 
+            val = _filter_rejected(user_id, f, val, conn=conn)
+            if val is None:
+                continue  # 全部被拒或过滤后等于当前已生效记忆 → 跳过
             if mem_val is not None and mem_val == val:
                 continue  # 与当前已生效记忆值完全一致 → 无需生成候选
 
@@ -699,11 +838,18 @@ def act_on_candidate(user_id: str, candidate_id: str, action: str, *, value=_UNS
     if action == "reject":
         with db.connect() as conn:
             _ensure_tables(conn)
-            conn.execute(
-                "UPDATE memory_candidates SET status='rejected', decided_at=? "
-                "WHERE id=? AND user_id=? AND status != 'accepted'",
-                (now_iso, candidate_id, user_id),
-            )
+            cur = conn.execute(
+                "SELECT status FROM memory_candidates WHERE id=? AND user_id=?",
+                (candidate_id, user_id),
+            ).fetchone()
+            if cur is None:
+                raise NotFoundError("记录不存在")
+            if cur["status"] != "accepted":
+                conn.execute(
+                    "UPDATE memory_candidates SET status='rejected', decided_at=? "
+                    "WHERE id=? AND user_id=? AND status != 'accepted'",
+                    (now_iso, candidate_id, user_id),
+                )
             updated = conn.execute(
                 "SELECT * FROM memory_candidates WHERE id=? AND user_id=?",
                 (candidate_id, user_id),
@@ -711,6 +857,45 @@ def act_on_candidate(user_id: str, candidate_id: str, action: str, *, value=_UNS
             if updated is None:
                 raise NotFoundError("记录不存在")
             mem_map = _load_memory_map(conn, user_id)
+            if updated["status"] == "rejected":
+                rejected_val = json.loads(updated["value"])
+                items = rejected_val if isinstance(rejected_val, list) else [rejected_val]
+                for rejected_item in items:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO memory_rejected_items "
+                        "(user_id, field, item_key) VALUES (?, ?, ?)",
+                        (user_id, updated["field"], _item_key(rejected_item)),
+                    )
+                # 同事务内 fail-closed 清理该用户该字段的其它 pending 行，
+                # 防止跨会话已存在 pending 行复活刚被拒的项。
+                field = updated["field"]
+                mem_val = None
+                if field in mem_map:
+                    try:
+                        mem_val = json.loads(mem_map[field])
+                    except (ValueError, TypeError):
+                        pass
+                pending_rows = conn.execute(
+                    "SELECT id, value FROM memory_candidates "
+                    "WHERE user_id=? AND field=? AND status='pending'",
+                    (user_id, field),
+                ).fetchall()
+                for p in pending_rows:
+                    try:
+                        p_val = json.loads(p["value"])
+                    except (ValueError, TypeError):
+                        continue
+                    kept = _filter_rejected(user_id, field, p_val, conn=conn)
+                    if kept is None or mem_val == kept:
+                        conn.execute(
+                            "DELETE FROM memory_candidates WHERE id=? AND user_id=?",
+                            (p["id"], user_id),
+                        )
+                    elif kept != p_val:
+                        conn.execute(
+                            "UPDATE memory_candidates SET value=? WHERE id=? AND user_id=?",
+                            (json.dumps(kept, ensure_ascii=False), p["id"], user_id),
+                        )
         return {
             "candidate": _candidate_to_dict(updated, mem_map.get(updated["field"])),
             "memory": None,
@@ -753,6 +938,11 @@ def act_on_candidate(user_id: str, candidate_id: str, action: str, *, value=_UNS
                     and cur_row["status"] == "accepted"
                     and mem_row["source_session_id"] == session_id
                 )
+                if _filter_rejected(
+                    user_id, field, new_value, conn=conn,
+                    allow_current_memory=True,
+                ) != new_value:
+                    raise ValueError("候选包含已拒绝项，无法确认")
                 if not idempotent:
                     if mem_row is None:
                         conn.execute(
@@ -847,11 +1037,15 @@ def delete_memory(user_id: str, memory_id: str) -> bool:
             "DELETE FROM memory_candidates WHERE user_id=? AND field=?",
             (user_id, row["field"]),
         )
+        conn.execute(
+            "DELETE FROM memory_rejected_items WHERE user_id=? AND field=?",
+            (user_id, row["field"]),
+        )
     return True
 
 
 def clear_memories(user_id: str) -> int:
-    """清空本人全部长期记忆与候选，返回记忆删除条数（幂等，无记忆返回 0）。"""
+    """清空本人全部长期记忆、候选与被拒项记录，返回记忆删除条数（幂等，无记忆返回 0）。"""
     with db.connect() as conn:
         _ensure_tables(conn)
         cur = conn.execute(
@@ -861,6 +1055,10 @@ def clear_memories(user_id: str) -> int:
         cleared = int(cur.rowcount)
         conn.execute(
             "DELETE FROM memory_candidates WHERE user_id=?",
+            (user_id,),
+        )
+        conn.execute(
+            "DELETE FROM memory_rejected_items WHERE user_id=?",
             (user_id,),
         )
     return cleared
