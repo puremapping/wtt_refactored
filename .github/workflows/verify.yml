@@ -17,12 +17,24 @@ jobs:
       - name: Install Python deps
         run: uv sync --extra dev
 
-      - name: Python tests
-        run: uv run pytest tests/ products/miniapp/mvp/tests/
-
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Node tests (walks)
-        run: node --test web/tests/walks.test.js
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      # 构建前端产物（web/dist）。pytest 里依赖 dist 的契约用例在未构建时恒 skip，
+      # 先 build 让它们真正被断言。
+      - name: Build frontend
+        run: |
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Python tests
+        run: uv run pytest tests/ products/miniapp/mvp/tests/
+
+      - name: Node tests
+        run: node --test web/tests/*.test.js
