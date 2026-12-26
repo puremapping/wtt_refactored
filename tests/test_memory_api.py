@@ -319,7 +319,7 @@ def _generate_400_cases():
         pytest.param({"json": {"session_id": "s" * 101}}, id="session_id_101_chars"),
         pytest.param({"json": {"session_id": 123}}, id="session_id_int_123"),
         pytest.param(
-            {"data": "bad", "headers": {"Content-Type": "application/json"}},
+            {"content": "bad", "headers": {"Content-Type": "application/json"}},
             id="non_json_body",
         ),
         pytest.param({"json": [1]}, id="json_array_body"),

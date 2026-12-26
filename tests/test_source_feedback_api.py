@@ -340,7 +340,7 @@ def _valid_user_payload():
 def _bad_post_cases():
     cases = [
         pytest.param(
-            {"data": "not json", "headers": {"Content-Type": "application/json"}},
+            {"content": "not json", "headers": {"Content-Type": "application/json"}},
             {}, True, id="non_json_body",
         ),
         pytest.param({"json": [1, 2]}, {}, True, id="json_array_body"),
