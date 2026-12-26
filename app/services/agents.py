@@ -12,7 +12,9 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from app.core.db import connect
+from app.core import db
+from app.services import agent_testbench
+from app.services.agent_protocols import get_protocol
 from app.services.agent_runtime import is_valid_endpoint
 
 ENDPOINT_INVALID_MSG = "调用地址仅支持 http/https 且需包含主机名"
@@ -23,20 +25,25 @@ def _now():
 
 
 def list_agents(team_id: str) -> list:
-    with connect() as conn:
-        rows = conn.execute(
+    with db.connect() as conn:
+        rows = [dict(r) for r in conn.execute(
             "SELECT * FROM agents WHERE team_id=? AND deleted_at IS NULL "
-            "ORDER BY created_at DESC", (team_id,)).fetchall()
-    return [_public(dict(r)) for r in rows]
+            "ORDER BY created_at DESC", (team_id,))]
+        agent_testbench.attach_status(conn, rows)
+    return [_public(r) for r in rows]
 
 
 def get_agent(agent_id: str, team_id: str) -> Optional[dict]:
     """⚠️ 必须校验归属 —— 不能只按 id 查"""
-    with connect() as conn:
+    with db.connect() as conn:
         r = conn.execute(
             "SELECT * FROM agents WHERE id=? AND team_id=? AND deleted_at IS NULL",
             (agent_id, team_id)).fetchone()
-    return _public(dict(r)) if r else None
+        if not r:
+            return None
+        row = dict(r)
+        agent_testbench.attach_status(conn, [row])
+    return _public(row)
 
 
 def _public(row: dict) -> dict:
@@ -82,12 +89,12 @@ def create_agent(team_id: str, creator_id: str, name: str,
         raise ValueError(ENDPOINT_INVALID_MSG)
     auth_text = auth.strip() if isinstance(auth, str) else ""
 
-    from app.services.agent_protocols import get_protocol
-    proto = get_protocol(protocol).key      # 不认识的一律落成 generic
+    proto = (agent_testbench.checked_protocol(protocol) if kind == "external"
+             else get_protocol(protocol).key)
 
     aid = uuid.uuid4().hex[:16]
     now = _now()
-    with connect() as conn:
+    with db.connect() as conn:
         conn.execute(
             "INSERT INTO agents "
             "(id,team_id,creator_id,name,region,description,prompt,status,"
@@ -128,16 +135,34 @@ def update_agent(agent_id: str, team_id: str, **fields) -> bool:
             raise ValueError(ENDPOINT_INVALID_MSG)
 
     # auth 空串 → 存 NULL（库里 empty 和 NULL 都表示「没有」，统一成 NULL）
-    if sets.get("auth") == "":
-        sets["auth"] = None
+    if "auth" in sets:
+        if not isinstance(sets["auth"], str):
+            raise ValueError("鉴权头必须是字符串")
+        sets["auth"] = sets["auth"].strip() or None
+    if sets.get("region") is not None and not isinstance(sets["region"], str):
+        raise ValueError("覆盖地区必须是字符串")
 
     # protocol 落成已知 key，脏值不写库
     if "protocol" in sets:
-        from app.services.agent_protocols import get_protocol
-        sets["protocol"] = get_protocol(sets["protocol"]).key
+        sets["protocol"] = agent_testbench.checked_protocol(sets["protocol"])
 
     args = list(sets.values()) + [_now(), agent_id, team_id]
-    with connect() as conn:
+    with db.connect() as conn:
+        # 在读旧值前取得写锁，防止检查后另一条请求改掉配置或发布状态。
+        conn.execute("BEGIN IMMEDIATE")
+        current = conn.execute(
+            "SELECT * FROM agents WHERE id=? AND team_id=? AND deleted_at IS NULL",
+            (agent_id, team_id)).fetchone()
+        if not current:
+            return False
+        if current["kind"].strip().lower() == "external" and current["status"] == "published":
+            before = dict(current)
+            after = {**before, **sets}
+            if agent_testbench.fingerprint(before) != agent_testbench.fingerprint(after):
+                problems = _publish_problems(after)
+                if problems:
+                    raise ValueError("、".join(problems))
+                agent_testbench.require_pass(conn, after)
         cur = conn.execute(
             "UPDATE agents SET " + ",".join(f"{k}=?" for k in sets) +
             ",updated_at=? WHERE id=? AND team_id=? AND deleted_at IS NULL",
@@ -153,7 +178,8 @@ def publish_agent(agent_id: str, team_id: str) -> dict:
       external —— 要 endpoint（不然调不动）+ region；prompt 可空（对方自己有人设）
     共同要求：region 必填，这是路由的唯一依据。
     """
-    with connect() as conn:
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         r = conn.execute(
             "SELECT * FROM agents WHERE id=? AND team_id=? AND deleted_at IS NULL",
             (agent_id, team_id)).fetchone()
@@ -162,6 +188,11 @@ def publish_agent(agent_id: str, team_id: str) -> dict:
         problems = _publish_problems(dict(r))
         if problems:
             return {"ok": False, "error": "、".join(problems)}
+        if r["kind"].strip().lower() == "external":
+            try:
+                agent_testbench.require_pass(conn, dict(r))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
 
         conn.execute("UPDATE agents SET status='published',updated_at=? "
                      "WHERE id=? AND team_id=?", (_now(), agent_id, team_id))
@@ -194,7 +225,7 @@ def _publish_problems(row: dict) -> list:
 
 
 def delete_agent(agent_id: str, team_id: str) -> bool:
-    with connect() as conn:
+    with db.connect() as conn:
         cur = conn.execute(
             "UPDATE agents SET deleted_at=? WHERE id=? AND team_id=? "
             "AND deleted_at IS NULL", (_now(), agent_id, team_id))
@@ -207,7 +238,7 @@ def published_regions() -> list:
     给路由层用：城市注册表里没有、但文旅局注册了智能体的地区，
     也要能被用户的提问命中。
     """
-    with connect() as conn:
+    with db.connect() as conn:
         rows = conn.execute(
             "SELECT DISTINCT region FROM agents "
             "WHERE status='published' AND deleted_at IS NULL "
@@ -232,7 +263,7 @@ def route_agent_by_region(region: str) -> Optional[dict]:
     """
     if not region:
         return None
-    with connect() as conn:
+    with db.connect() as conn:
         rows = conn.execute(
             "SELECT a.*, t.name AS team_name FROM agents a "
             "JOIN teams t ON t.id = a.team_id "

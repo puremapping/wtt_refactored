@@ -30,6 +30,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from typing import Any, Optional
 
 # 外部智能体响应体上限（1 MiB）。超过直接降级，不解析、不透传原文。
@@ -48,19 +49,16 @@ def is_valid_endpoint(endpoint: Any) -> bool:
     大小写协议（HTTP:// / HTTPS://）与带端口/路径/查询串地址按标准 URL 解析后允许。
     """
     url = (endpoint or "").strip() if isinstance(endpoint, str) else ""
-    if not url:
+    if not url or "\\" in url or any(c.isspace() or not c.isprintable() for c in url):
         return False
     try:
-        parsed = urllib.parse.urlparse(url)
+        parsed = urllib.parse.urlsplit(url)
+        # urlsplit 本身不校验端口，读取 .port 才会检查数字及范围。
+        return (parsed.scheme in _ALLOWED_SCHEMES and bool(parsed.hostname)
+                and parsed.username is None and parsed.port != 0
+                and not parsed.netloc.endswith(":"))
     except ValueError:
         return False
-    if (parsed.scheme or "").lower() not in _ALLOWED_SCHEMES:
-        return False
-    try:
-        host = parsed.hostname
-    except ValueError:
-        return False
-    return bool(host)
 
 # ──────────────────────────────────────────────────────────────
 # 抽象
@@ -234,7 +232,7 @@ class ExternalAgent(RegionAgent):
 
         limit = row.get("max_response_bytes")
         if isinstance(limit, int) and not isinstance(limit, bool) and limit > 0:
-            self.max_response_bytes = limit
+            self.max_response_bytes = min(limit, self.MAX_RESPONSE_BYTES)
         else:
             self.max_response_bytes = self.MAX_RESPONSE_BYTES
 
@@ -267,6 +265,46 @@ class ExternalAgent(RegionAgent):
             return len(raw)
         return None
 
+    def _request(self, question: str, context: Optional[dict] = None) -> bytes:
+        """正式对话与接入测试共用同一协议、鉴权和超时。"""
+        payload = self.protocol.build_payload(
+            question=question,
+            region=self.region,
+            context=context or {},
+            agent_id=self.row.get("external_id") or "",
+        )
+        headers = {"Content-Type": "application/json"}
+        if self.auth:
+            headers["Authorization"] = self.auth
+        return self._opener(self.endpoint, payload, headers, self.TIMEOUT)
+
+    def probe(self, question: str) -> str:
+        """只返回固定结果码。上游可能在回答、异常或错误正文中回显鉴权。"""
+        if not is_valid_endpoint(self.endpoint):
+            return "invalid_endpoint"
+        try:
+            raw = self._request(question.strip())
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return "http_error"
+        except TimeoutError:
+            return "timeout"
+        except urllib.error.URLError as exc:
+            return "timeout" if isinstance(exc.reason, TimeoutError) else "network_error"
+        except Exception:
+            return "network_error"
+
+        try:
+            size = self._response_size(raw)
+            if size is None:
+                return "invalid_response"
+            if size > self.max_response_bytes:
+                return "too_large"
+            answer = self.protocol.parse_response(raw, strict=True)
+        except Exception:
+            return "invalid_response"
+        return "passed" if answer else "empty_answer"
+
     def answer(self, question: str, context: Optional[dict] = None) -> Answer:
         q = (question or "").strip()
         if not q:
@@ -277,23 +315,14 @@ class ExternalAgent(RegionAgent):
             # 存量脏数据（手改库/旧版本写入）：调用前直接降级，不发起任何外部请求
             return self._degrade("调用地址不合法（仅支持 http/https 且需包含主机名）")
 
-        payload = self.protocol.build_payload(
-            question=q,
-            region=self.region,
-            context=context or {},
-            agent_id=self.row.get("external_id") or "",
-        )
-        headers = {"Content-Type": "application/json"}
-        if self.auth:
-            headers["Authorization"] = self.auth
-
         try:
-            raw = self._opener(self.endpoint, payload, headers, self.TIMEOUT)
+            raw = self._request(q, context)
         except urllib.error.HTTPError as e:
             # 把对方返回的错误正文带出来，不然只能看到「502」这种没用的信息
             detail = ""
             try:
-                detail = (e.read() or b"").decode("utf-8", "replace")[:200]
+                with closing(e):
+                    detail = e.read(800).decode("utf-8", "replace")[:200]
             except Exception:
                 pass
             return self._degrade(
@@ -317,11 +346,19 @@ class ExternalAgent(RegionAgent):
         return Answer(text)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """避免将 Authorization 发送到未经测试的跳转目标。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _default_opener(url: str, payload: dict, headers: dict, timeout: int) -> bytes:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
+        # 多读一个字节以区分恰好达限和超限，不信任 Content-Length。
+        return resp.read(MAX_RESPONSE_BYTES + 1)
 
 
 # ──────────────────────────────────────────────────────────────

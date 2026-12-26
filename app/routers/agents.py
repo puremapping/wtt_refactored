@@ -3,8 +3,10 @@
 """文旅局智能体开发台路由（仅 agency 身份）"""
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.routers.deps import require_user
+from app.services import agent_testbench
 from app.services import agents as agent_svc
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -59,6 +61,51 @@ async def api_create_agent(request: Request, user=Depends(require_user)):
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return {"id": aid, "ok": True}
+
+
+# 手动校验并返回 400，避免 FastAPI 的字段校验错误把鉴权输入回显给客户端。
+@router.post("/test", openapi_extra={
+    "requestBody": {"required": True, "content": {"application/json": {"schema": {
+        "type": "object", "required": ["question"],
+        "properties": {
+            "agent_id": {"type": "string", "description": "仅编辑时提供"},
+            "endpoint": {"type": "string", "format": "uri"},
+            "protocol": {"type": "string", "enum": ["generic", "dify", "coze"]},
+            "region": {"type": "string"},
+            "auth": {"type": "string", "writeOnly": True, "description": "省略复用，空串清除"},
+            "question": {"type": "string", "minLength": 1, "maxLength": 2000},
+        },
+    }}}},
+    "responses": {
+        "200": {"description": "外站试调结果", "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["ok", "code", "error", "elapsed_ms", "tested_at"],
+            "properties": {
+                "ok": {"type": "boolean"}, "code": {"type": "string"},
+                "error": {"type": "string"}, "elapsed_ms": {"type": "integer"},
+                "tested_at": {"type": "string", "format": "date-time"},
+            },
+        }}}},
+        "400": {"description": "配置或测试问题不合法"},
+        "401": {"description": "未登录"},
+        "403": {"description": "非机构账号"},
+        "404": {"description": "智能体不存在或无权限"},
+        "429": {"description": "团队测试次数已达上限"},
+    },
+})
+async def api_test_agent(request: Request, user=Depends(require_user)):
+    """试调新建或编辑中的外站配置。编辑传 agent_id，省略 auth 复用已保存鉴权。"""
+    team_id, err = _require_agency(user)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "请提交有效的 JSON"}, status_code=400)
+    try:
+        return await run_in_threadpool(agent_testbench.run_test, team_id, body)
+    except agent_testbench.ProbeError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 
 
 @router.get("/{agent_id}")
