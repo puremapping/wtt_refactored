@@ -7,12 +7,14 @@ import os
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+import app.core.config as config
 from app.core.ratelimit import SlidingWindowLimiter
 from app.routers.deps import current_user_optional
 from app.services import agents as agent_svc
 from app.services import analytics as ana
 from app.services import conversation as convo_svc
 from app.services import itinerary_flow as flow
+from app.services import long_term_memory as memory_svc
 from app.services.conversation.routing import should_delegate
 
 router = APIRouter(tags=["chat"])
@@ -22,6 +24,18 @@ _anon_limiter = SlidingWindowLimiter(
     int(os.environ.get("RATE_LIMIT_ANON_PER_MIN", "20")), 60)
 _user_limiter = SlidingWindowLimiter(
     int(os.environ.get("RATE_LIMIT_USER_PER_MIN", "60")), 60)
+
+# 对话后自动提取的独立限流（不消耗对话/记忆业务配额）
+_auto_extract_limiter = SlidingWindowLimiter(
+    int(getattr(config, "MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN", 10)), 60)
+
+
+def reset_memory_auto_extract_limiter():
+    """按当前 config 阈值重置自动提取限流器并清空计数（供测试）。"""
+    _auto_extract_limiter.max_events = int(
+        getattr(config, "MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN", 10)
+    )
+    _auto_extract_limiter._hits.clear()
 
 
 @router.post("/api/chat")
@@ -154,6 +168,32 @@ async def chat(request: Request, user=Depends(current_user_optional)):
                 await asyncio.to_thread(
                     web_search_svc.search_with_cache,
                     query, force_refresh=False)
+            except Exception:
+                pass
+
+    # 对话后自动提取 pending 候选（方案甲：绝不自动确认，不改长期记忆/会话画像/事件）
+    # 匿名零触发、零库写；共用一次自动提取限流判定，两个刷新路径各自隔离异常，
+    # 并放到工作线程执行（内部每次新建 sqlite 连接），不阻塞事件循环、不影响 9 字段响应。
+    if uid:
+        try:
+            should_auto_extract = (
+                getattr(config, "MEMORY_AUTO_EXTRACT_ENABLED", True)
+                and await asyncio.to_thread(memory_svc.auto_extract_enabled, uid)
+                and _auto_extract_limiter.allow(str(uid))
+            )
+        except Exception:
+            should_auto_extract = False
+        if should_auto_extract:
+            try:
+                await asyncio.to_thread(
+                    memory_svc.refresh_candidates, {"id": uid}, sid
+                )
+            except Exception:
+                pass
+            try:
+                await asyncio.to_thread(
+                    memory_svc.refresh_explicit_memory_intents, {"id": uid}, sid
+                )
             except Exception:
                 pass
 

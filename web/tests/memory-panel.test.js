@@ -301,3 +301,249 @@ test('守卫：仓库根 data/wtt.db 不存在（测试零落盘副作用）', a
   const dbPath = fileURLToPath(new URL('../../data/wtt.db', import.meta.url));
   assert.equal(fs.existsSync(dbPath), false, '不应存在 data/wtt.db: ' + dbPath);
 });
+
+// ---------- 10. AUTO-2 方案甲：纯查看/编辑 + 自动提取开关 ----------
+
+test('AUTO-2：web/me.html 保留固定节点与文案，移除手填会话 ID 与提取按钮，新增自动提取开关', async () => {
+  const fs = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const html = fs.readFileSync(fileURLToPath(new URL('../me.html', import.meta.url)), 'utf-8');
+  for (const keep of [
+    'data-pane="longterm"',
+    '<section id="pane-longterm" class="pane hidden">',
+    'id="ltm-candidates"',
+    'id="ltm-list"',
+    'id="ltm-btn-clear-all"',
+    'id="ltm-msg"',
+    'id="ltm-auto-extract" type="checkbox"',
+  ]) {
+    assert.ok(html.includes(keep), 'web/me.html 应保留/新增 ' + keep);
+  }
+  assert.ok(html.includes('对话后自动整理长期记忆候选'), '开关标签文案应明确自动整理');
+  const hintMatch = html.match(/<p class="ltm-auto-hint">([^<]+)<\/p>/);
+  assert.ok(hintMatch, '应存在唯一常驻提示节点 ltm-auto-hint');
+  const hint = hintMatch[1];
+  assert.ok(hint.includes('自动'), '常驻提示应含「自动」关键语义');
+  assert.ok(hint.includes('确认后'), '常驻提示应含「确认后」关键语义');
+  assert.ok(hint.includes('对话后系统会自动整理偏好候选'), '常驻提示应说明默认开启的自动整理');
+  assert.ok(hint.includes('只有你点确认或编辑确认后才会记入长期记忆'), '常驻提示应明确确认后才记入长期记忆');
+  assert.equal(html.split(hint).length - 1, 1, '常驻提示文案应只在 ltm-auto-hint 出现一次，避免重复漂移');
+  for (const removed of ['ltm-session-input', 'ltm-btn-extract', '会话 ID：', '从会话提取偏好候选']) {
+    assert.ok(!html.includes(removed), 'web/me.html 不应包含 ' + removed);
+  }
+  const js = fs.readFileSync(fileURLToPath(new URL('../src/memory-panel.js', import.meta.url)), 'utf-8');
+  for (const removed of ['ltm-session-input', 'ltm-btn-extract', "api('/api/memories/candidates', {"]) {
+    assert.ok(!js.includes(removed), 'web/src/memory-panel.js 不应包含 ' + removed);
+  }
+});
+
+// 轻量内存 DOM：仅覆盖 memory-panel.js 实际用到的节点能力，不引入 jsdom/网络依赖
+class FakeClassList {
+  constructor(classes = []) { this.set = new Set(classes); }
+  add(c) { this.set.add(c); }
+  remove(c) { this.set.delete(c); }
+  contains(c) { return this.set.has(c); }
+}
+
+function fakeEl(id, tag = 'div', classes = []) {
+  return {
+    id,
+    tagName: tag.toUpperCase(),
+    dataset: {},
+    classList: new FakeClassList(classes),
+    checked: false,
+    disabled: false,
+    value: '',
+    innerHTML: '',
+    textContent: '',
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+    dispatch(type, evt = {}) {
+      for (const fn of this.listeners[type] || []) fn({ target: this, ...evt });
+    },
+    contains(other) { return other === this; },
+    closest() { return null; },
+    querySelector() { return null; },
+  };
+}
+
+async function flush() {
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('AUTO-2：内存 DOM 下自动加载候选/记忆/开关状态，开关 POST 成功与失败提示', async () => {
+  const stubFetch = globalThis.fetch;
+  const origDocument = globalThis.document;
+  const nodes = {
+    'pane-longterm': fakeEl('pane-longterm'),
+    'me-content': fakeEl('me-content', 'div', []),
+    'ltm-msg': fakeEl('ltm-msg'),
+    'ltm-list': fakeEl('ltm-list'),
+    'ltm-candidates': fakeEl('ltm-candidates'),
+    'ltm-auto-extract': fakeEl('ltm-auto-extract', 'input'),
+    'ltm-btn-refresh': fakeEl('ltm-btn-refresh', 'button'),
+  };
+  const tabBtn = fakeEl('tab-longterm', 'button');
+  globalThis.document = {
+    getElementById: (id) => nodes[id] || null,
+    querySelector: (sel) => (sel === '.me-tab[data-pane="longterm"]' ? tabBtn : null),
+  };
+
+  const calls = [];
+  const state = { enabled: true, failPost: false };
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url, opts });
+    let body = {};
+    if (url === '/api/memories') {
+      body = { items: [makeMemory({ value_text: '慢节奏' })] };
+    } else if (url === '/api/memories/candidates') {
+      body = { items: [makeCandidate({ value_text: '松散' })] };
+    } else if (url === '/api/memories/auto-extract') {
+      if (opts.method === 'POST') {
+        if (state.failPost) {
+          return { ok: false, status: 500, json: async () => ({ detail: '保存失败' }) };
+        }
+        state.enabled = JSON.parse(opts.body).enabled;
+      }
+      body = { ok: true, enabled: state.forceDisabled ? false : state.enabled };
+    }
+    return { ok: true, status: 200, json: async () => body };
+  };
+
+  try {
+    await import('../src/memory-panel.js?auto2=dom');
+    await flush();
+
+    // 初始自动加载：GET 候选、记忆、开关
+    const urls = calls.map((c) => c.url);
+    assert.ok(urls.includes('/api/memories'), '应自动 GET /api/memories');
+    assert.ok(urls.includes('/api/memories/candidates'), '应自动 GET /api/memories/candidates');
+    assert.ok(urls.includes('/api/memories/auto-extract'), '应自动 GET /api/memories/auto-extract');
+    assert.ok(!calls.some((c) => c.opts.method === 'POST' && c.url === '/api/memories/candidates'),
+      '不得 POST /api/memories/candidates 触发提取');
+    assert.equal(nodes['ltm-auto-extract'].checked, true, '开关初始状态应来自 GET');
+    assert.ok(nodes['ltm-candidates'].innerHTML.includes('松散'), '应渲染 pending 候选');
+    assert.ok(nodes['ltm-list'].innerHTML.includes('慢节奏'), '应渲染已确认记忆');
+
+    // 切到长期记忆页签时自动刷新
+    const beforeTab = calls.length;
+    tabBtn.dispatch('click');
+    await flush();
+    assert.ok(calls.slice(beforeTab).some((c) => c.url === '/api/memories/candidates'),
+      '切页签时应重新 GET 候选');
+    assert.ok(calls.slice(beforeTab).some((c) => c.url === '/api/memories/auto-extract'),
+      '切页签时应重新 GET 开关');
+
+    // 关闭开关：POST {"enabled": false} 并给出成功提示
+    nodes['ltm-auto-extract'].checked = false;
+    nodes['ltm-auto-extract'].dispatch('change');
+    await flush();
+    const postOff = calls.find((c) => c.url === '/api/memories/auto-extract' && c.opts.method === 'POST');
+    assert.ok(postOff, '关闭开关应 POST /api/memories/auto-extract');
+    assert.deepEqual(JSON.parse(postOff.opts.body), { enabled: false });
+    assert.equal(nodes['ltm-auto-extract'].checked, false);
+    assert.ok(nodes['ltm-msg'].textContent.includes('已关闭'), '关闭成功应给出提示');
+
+    // 开启开关：POST {"enabled": true}
+    nodes['ltm-auto-extract'].checked = true;
+    nodes['ltm-auto-extract'].dispatch('change');
+    await flush();
+    const postOn = [...calls].reverse().find((c) => c.url === '/api/memories/auto-extract' && c.opts.method === 'POST');
+    assert.deepEqual(JSON.parse(postOn.opts.body), { enabled: true });
+    assert.ok(nodes['ltm-msg'].textContent.includes('已开启'), '开启成功应给出提示');
+    assert.ok(nodes['ltm-msg'].textContent.includes('对话后自动整理候选，确认后才会成为长期记忆'),
+      '成功提示应明确确认后才成为长期记忆');
+
+    // POST 失败：回滚勾选并给出失败提示
+    state.failPost = true;
+    nodes['ltm-auto-extract'].checked = false;
+    nodes['ltm-auto-extract'].dispatch('change');
+    await flush();
+    assert.equal(nodes['ltm-auto-extract'].checked, true, 'POST 失败时开关应回滚');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取开关设置失败'), '失败应给出提示');
+    assert.ok(nodes['ltm-msg'].textContent.includes('保存失败'), '失败提示应包含服务端 detail');
+
+    // POST 成功但服务端返回 enabled:false（如受总开关限制）时，勾选态与提示均按服务端返回值
+    state.failPost = false;
+    state.forceDisabled = true;
+    nodes['ltm-auto-extract'].checked = true;
+    nodes['ltm-auto-extract'].dispatch('change');
+    await flush();
+    assert.equal(nodes['ltm-auto-extract'].checked, false, '服务端返回 false 时勾选态应回写为 false');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取未开启'),
+      '提示应反映未开启而非误报已开启');
+    assert.ok(!nodes['ltm-msg'].textContent.includes('已开启：'), '不得按本地请求值误提示已开启');
+  } finally {
+    globalThis.document = origDocument;
+    globalThis.fetch = stubFetch;
+  }
+});
+
+test('PR14-FIX-B：GET /api/memories/auto-extract 失败置灰并提示，后续读取成功恢复可用', async () => {
+  const stubFetch = globalThis.fetch;
+  const origDocument = globalThis.document;
+  const nodes = {
+    'pane-longterm': fakeEl('pane-longterm'),
+    'me-content': fakeEl('me-content', 'div', []),
+    'ltm-msg': fakeEl('ltm-msg'),
+    'ltm-list': fakeEl('ltm-list'),
+    'ltm-candidates': fakeEl('ltm-candidates'),
+    'ltm-auto-extract': fakeEl('ltm-auto-extract', 'input'),
+    'ltm-btn-refresh': fakeEl('ltm-btn-refresh', 'button'),
+  };
+  const tabBtn = fakeEl('tab-longterm', 'button');
+  globalThis.document = {
+    getElementById: (id) => nodes[id] || null,
+    querySelector: (sel) => (sel === '.me-tab[data-pane="longterm"]' ? tabBtn : null),
+  };
+
+  const state = { getStatus: 500, listDelayMs: 20 };
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/memories/auto-extract' && (!opts.method || opts.method === 'GET')) {
+      if (state.getStatus !== 200) {
+        return { ok: false, status: state.getStatus, json: async () => ({ detail: '服务端错误' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) };
+    }
+    if (url === '/api/memories' || url === '/api/memories/candidates') {
+      if (state.listDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, state.listDelayMs));
+      }
+      return { ok: true, status: 200, json: async () => ({ items: [] }) };
+    }
+    throw new Error('unexpected fetch: ' + url);
+  };
+
+  try {
+    await import('../src/memory-panel.js?fixb=get-fail');
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // 初始 GET 500：列表晚于开关返回成功也不应把开关失败提示抹掉
+    assert.equal(nodes['ltm-auto-extract'].disabled, true, 'GET 500 后开关 checkbox 应置灰');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'),
+      'GET 500 后 ltm-msg 应出现读取失败提示');
+
+    // 重进面板（页签点击）仍失败：保持置灰与提示
+    tabBtn.dispatch('click');
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(nodes['ltm-auto-extract'].disabled, true, '重进面板 GET 仍失败时开关保持置灰');
+    assert.ok(nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'), '重进面板失败提示保留');
+
+    // 后续 GET 成功（点刷新触发 loadAll）：恢复可用并清掉失败提示
+    state.getStatus = 200;
+    nodes['ltm-btn-refresh'].dispatch('click');
+    await flush();
+    assert.equal(nodes['ltm-auto-extract'].disabled, false, '后续 GET 成功后 checkbox 恢复可用');
+    assert.equal(nodes['ltm-auto-extract'].checked, true, '后续 GET 成功后回写服务端开关状态');
+    assert.ok(!nodes['ltm-msg'].textContent.includes('自动提取开关读取失败'), '恢复后读取失败提示应清除');
+
+    // 确认/删除等列表刷新不影响正常恢复后的 ltm-msg 行为（refreshAll 成功清空提示）
+    assert.equal(nodes['ltm-msg'].textContent, '', '正常恢复后 refreshAll 保持原有清空列表提示逻辑');
+  } finally {
+    globalThis.document = origDocument;
+    globalThis.fetch = stubFetch;
+  }
+});

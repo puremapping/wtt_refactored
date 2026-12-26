@@ -1,18 +1,21 @@
-"""010 长期记忆前端静态契约测试（T012，N2 甲：只维护 web/ 一套）
+"""010 长期记忆前端静态契约测试（T012，N2 甲：只维护 web/ 一套；AUTO-2 方案甲）
 
 只读文件文本，不 import 前端、不 import app、不发起任何网络/LLM 调用。
 断言依据 `specs/010-memory-candidates/data-model.md` §7.2 与 contracts K6，
-以及 N2 甲对齐结论：只维护 `web/` Vite 一套，回落目录已回退/删除，不引入第二套前端。
+以及 N2 甲 / AUTO-2 对齐结论：只维护 `web/` Vite 一套，回落目录已回退/删除，
+面板不再手填会话 ID，改为自动展示候选与记忆 + 自动提取开关。
 
 正向断言（仅 web/ 一套）：
   1. `web/me.html` 含 `data-pane="longterm"` tab 与固定属性顺序的
      `<section id="pane-longterm" class="pane hidden">`。
-  2. `web/me.html` 含 6 个固定节点 ID（双引号属性）。
+  2. `web/me.html` 含固定节点 ID（含 `ltm-auto-extract` 开关，不含手填会话 ID/提取按钮）。
   3. `web/me.html` 含 `/src/memory-panel.css` / `/src/memory-panel.js` 引用，
      且 script 位于 `me.js` script 之后。
   4. 2 个新前端文件（`web/src/memory-panel.js` / `web/src/memory-panel.css`）存在且非空。
   5. `web/src/memory-panel.js` 以 `export` 导出 6 个纯函数（含 XSS 转义纯函数）。
-  6. `web/src/memory-panel.js` 含 `/api/memories`，`web/src/memory-panel.css` 含 `.ltm-`。
+  6. `web/src/memory-panel.js` 含 `/api/memories`、`/api/memories/candidates`、
+     `/api/memories/auto-extract` 端点字面量，不含 POST 提取候选；`web/src/memory-panel.css`
+     含 `.ltm-`。
 
 守卫断言：
   7. 禁改 JS/CSS 不含 `memory-panel` / `ltm-`。
@@ -29,8 +32,7 @@ ME_HTML = "web/me.html"
 LTM_NODE_IDS = (
     "ltm-candidates",
     "ltm-list",
-    "ltm-session-input",
-    "ltm-btn-extract",
+    "ltm-auto-extract",
     "ltm-btn-clear-all",
     "ltm-msg",
 )
@@ -98,6 +100,24 @@ def test_me_html_fixed_node_ids():
     html = _read_text(ME_HTML)
     for node_id in LTM_NODE_IDS:
         assert f'id="{node_id}"' in html, f'{ME_HTML} 缺少固定节点 id="{node_id}"'
+    assert 'id="ltm-auto-extract" type="checkbox"' in html, (
+        f'{ME_HTML} 缺少自动提取 checkbox 控件'
+    )
+    assert '对话后自动整理长期记忆候选' in html, f'{ME_HTML} 缺少自动提取开关标签文案'
+    hint_match = re.search(r'<p class="ltm-auto-hint">([^<]+)</p>', html)
+    assert hint_match, f'{ME_HTML} 缺少唯一常驻提示节点 ltm-auto-hint'
+    hint = hint_match.group(1)
+    assert '自动' in hint and '确认后' in hint, (
+        f'{ME_HTML} 的 ltm-auto-hint 应含「自动」与「确认后」关键语义：{hint}'
+    )
+    assert '对话后系统会自动整理偏好候选' in hint, 'ltm-auto-hint 应说明默认开启的自动整理'
+    assert '只有你点确认或编辑确认后才会记入长期记忆' in hint, 'ltm-auto-hint 应明确确认后才生效'
+    assert html.count(hint) == 1, f'{ME_HTML} 常驻提示文案重复出现，应只保留唯一节点：{hint}'
+    for removed in ("ltm-session-input", "ltm-btn-extract"):
+        assert removed not in html, f'{ME_HTML} 不应再包含手填会话 ID/提取按钮 {removed}'
+    js = _read_text("web/src/memory-panel.js")
+    for removed in ("ltm-session-input", "ltm-btn-extract"):
+        assert removed not in js, f'web/src/memory-panel.js 不应再包含 {removed}'
 
 
 # ── 3. CSS/JS 引用与 script 顺序 ──
@@ -139,7 +159,12 @@ def test_web_memory_panel_exports_six_functions():
 
 def test_memory_panel_js_endpoints_and_css_prefix():
     js = _read_text("web/src/memory-panel.js")
-    assert "/api/memories" in js, "web/src/memory-panel.js 未包含 /api/memories 端点字面量"
+    for endpoint in ("/api/memories", "/api/memories/candidates", "/api/memories/auto-extract"):
+        assert endpoint in js, f"web/src/memory-panel.js 未包含端点字面量 {endpoint}"
+    assert "escapeHtml" in js, "web/src/memory-panel.js 未包含 XSS 转义函数 escapeHtml"
+    assert "api('/api/memories/candidates', {" not in js, (
+        "web/src/memory-panel.js 不应再 POST /api/memories/candidates 触发提取"
+    )
     css = _read_text("web/src/memory-panel.css")
     assert ".ltm-" in css, "web/src/memory-panel.css 未包含 .ltm- 前缀样式"
 
@@ -173,11 +198,17 @@ def test_guard_seven_entry_html_unchanged():
         assert (dist / "assets").is_dir(), "web/dist/assets 目录缺失"
         dist_me = (dist / "me.html").read_text(encoding="utf-8")
         assert "pane-longterm" in dist_me, "web/dist/me.html 缺少 pane-longterm"
+        assert "ltm-auto-extract" in dist_me, "web/dist/me.html 缺少 ltm-auto-extract"
+        assert "ltm-session-input" not in dist_me and "ltm-btn-extract" not in dist_me, (
+            "web/dist/me.html 不应包含手填会话 ID/提取按钮"
+        )
         scripts = " ".join(re.findall(r'<script[^>]+src="([^"]+)"', dist_me))
         assert "assets/" in scripts, "web/dist/me.html 未引用 assets/ 下的构建产物"
         bundles = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in (dist / "assets").glob("*.js"))
-        assert "/api/memories" in bundles and "/api/memories/candidates" in bundles, (
-            "web/dist/assets 构建产物未命中 /api/memories 与 /api/memories/candidates"
+        for endpoint in ("/api/memories", "/api/memories/candidates", "/api/memories/auto-extract"):
+            assert endpoint in bundles, f"web/dist/assets 构建产物未命中 {endpoint}"
+        assert "ltm-session-input" not in bundles and "ltm-btn-extract" not in bundles, (
+            "web/dist/assets 构建产物不应包含手填会话 ID/提取按钮标识"
         )
 
 

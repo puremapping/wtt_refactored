@@ -1,4 +1,4 @@
-/* 长期记忆面板样式（与 app/static/memory-panel.css 保持一致） */
+/* 长期记忆面板样式（N2 甲：只维护 web/ 一套，app/static 保持零改动） */
 .ltm-card h4 {
   margin: 16px 0 8px;
   font-size: 15px;
@@ -12,12 +12,23 @@
   margin: 12px 0 8px;
 }
 
-.ltm-extract input[type="text"] {
-  flex: 1 1 200px;
-  min-width: 160px;
-  padding: 6px 10px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
+.ltm-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.ltm-auto-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.ltm-auto-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
 }
 
 .ltm-item,
