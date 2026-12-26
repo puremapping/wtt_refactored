@@ -13,6 +13,9 @@
 import sqlite3
 
 import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
 
 from app.services import recommend as rec
 
@@ -281,3 +284,47 @@ def test_two_city_motivation_intensity_matrix(tmp_path, monkeypatch):
                 again = rec.recommend(mot, inten, 50, city=city)
                 assert _names(items) == _names(again), \
                     f"{city} {mot} 强度 {inten} 重复调用排序不一致"
+
+
+@pytest.mark.parametrize("params, expected", [
+    ({}, (3, 8)),
+    ({"intensity": None}, (3, 8)),
+    ({"intensity": 0, "top_k": 0}, (1, None)),
+    ({"intensity": -2, "top_k": -1}, (1, None)),
+    ({"intensity": 99, "top_k": 10**9}, (5, 10**9)),
+    ({"intensity": " 4 ", "top_k": "2"}, (4, 2)),
+    ({"intensity": "4.9", "top_k": "2.0"}, (4, 2)),
+    ({"intensity": 2.9, "top_k": 2.5}, (2, None)),
+    ({"intensity": True, "top_k": False}, (3, None)),
+    ({"intensity": False, "top_k": True}, (3, None)),
+    ({"intensity": {}, "top_k": []}, (3, None)),
+    ({"intensity": [], "top_k": {}}, (3, None)),
+    ({"intensity": "bad", "top_k": None}, (3, None)),
+    ({"intensity": "nan", "top_k": "inf"}, (3, None)),
+])
+def test_recommend_route_matches_service(monkeypatch, params, expected):
+    def candidates(city):
+        items = [_item() for _ in range(12)]
+        for i, item in enumerate(items):
+            item.id = i + 1
+        return items
+
+    monkeypatch.setattr(rec, "load_candidates", candidates)
+    assert rec.normalize_recommend_params(**params) == expected
+    mot = "成就/完成"
+    direct = rec.recommend(mot, **params)
+    assert len(direct) == min(expected[1] or 0, 12)
+    assert [i.to_dict() for i in direct] == [
+        i.to_dict() for i in rec.recommend(mot, *expected)
+    ]
+    response = TestClient(app).post("/api/recommend", json={"motivation": mot, **params})
+    assert response.status_code == 200
+    assert response.json() == {
+        "motivation": mot, "city": "", "items": [i.to_dict() for i in direct],
+    }
+    assert all(set(row) == TO_DICT_FIELDS for row in response.json()["items"])
+
+
+@pytest.mark.parametrize("body", [b"null", b"[]", b"bad"])
+def test_recommend_rejects_non_object(body):
+    assert TestClient(app).post("/api/recommend", content=body).status_code == 400

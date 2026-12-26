@@ -15,11 +15,14 @@
 全程零真实网络：opener 一律注入假货（opener=None 时任何调用都会抛 AssertionError）。
 """
 import json
+import socket
 import sqlite3
+from unittest.mock import Mock
 import urllib.error
 
 import pytest
 
+from app.services import agent_runtime as runtime
 from app.services import agents as agent_svc
 from app.services.agent_protocols import (
     CozeProtocol, DifyProtocol, Protocol, protocol_choices,
@@ -131,6 +134,7 @@ def test_max_response_bytes_is_one_mib():
 # ──────────────────────────────────────────────────────────────
 
 BAD_ENDPOINTS = [
+    "http://127.0.0.1:9000/chat",
     "file:///etc/passwd",
     "ftp://example.com/chat",
     "javascript:alert(1)",
@@ -234,7 +238,7 @@ def test_publish_problems_rejects_bad_endpoint(endpoint):
 @pytest.mark.parametrize("endpoint", [
     "HTTP://Example.com/chat",
     "HTTPS://Example.com:8443/api/chat?token=abc&v=1",
-    "http://127.0.0.1:9000/chat",
+    "http://8.8.8.8:9000/chat",
     "https://example.com",
     "http://example.com/a/b/c?x=1#frag",
 ])
@@ -268,7 +272,7 @@ def test_publish_api_rejects_dirty_row_in_db(agency_client, tmp_db):
     "HTTP://Example.com/chat",
     "HTTPS://Example.com/chat",
     "https://example.com:8443/a/b?x=1&y=2",
-    "http://127.0.0.1:9000/chat",
+    "http://8.8.8.8:9000/chat",
     "  https://example.com/chat  ",        # 前后空白去除后合法
     "https://example.com",
 ])
@@ -454,13 +458,13 @@ def test_http_error_body_still_truncated_to_200_chars():
     assert "A" * 300 not in res.reason
 
 
-def test_http_error_body_max_200_chars_logical_check():
-    """确认 200 字符截断规则本身：正文 200 个字符时完整保留。"""
+def test_http_error_body_is_private_even_when_short():
+    """即使未达到旧的 200 字符上限也不能回显任意错误体。"""
     body = ("B" * 200).encode("utf-8")
     agent, _ = _make_external(opener=FakeOpener(raises=_http_error(500, body)),
                               auth=SECRET)
     res = agent.answer("你好")
-    assert res.reason == "外部智能体返回 500：" + "B" * 200
+    assert res.reason == "外部智能体返回 500：[已脱敏]"
 
 
 def test_network_timeout_error_echoing_auth_is_redacted():
@@ -715,3 +719,70 @@ def test_api_create_non_string_auth_does_not_500(agency_client, tmp_db):
         "endpoint": "https://good.example.com/chat", "auth": 12345})
     assert r.status_code == 200
     assert _agents_rows(tmp_db)[0]["auth"] is None
+
+
+@pytest.mark.parametrize("host", [
+    "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1",
+    "127.1.2.3", "169.254.169.254", "localhost.", "[::1]", "[fc00::1]",
+    "[::ffff:127.0.0.1]", "[fe80::1]", "0.0.0.0",
+])
+def test_blocked_literals_never_resolve_or_connect(monkeypatch, host):
+    lookup, dial = Mock(), Mock()
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket, "socket", dial)
+    agent = build_agent(_row_external(endpoint=f"https://{host}/chat"))
+    result = agent.answer("你好")
+    assert result.degraded and "调用地址不合法" in result.reason
+    assert agent.probe("你好") == "invalid_endpoint"
+    lookup.assert_not_called()
+    dial.assert_not_called()
+
+
+def _ipv4(ip):
+    return socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)
+
+
+def test_mixed_dns_rejected_before_first_connection(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", Mock(return_value=[
+        _ipv4("8.8.8.8"), _ipv4("169.254.169.254")]))
+    dial = Mock()
+    monkeypatch.setattr(socket, "socket", dial)
+    agent = build_agent(_row_external())
+    assert agent.probe("你好") == "invalid_endpoint"
+    assert "调用地址不合法" in agent.answer("你好").reason
+    dial.assert_not_called()
+
+
+def test_public_https_pins_dns_and_checks_original_tls_name(monkeypatch):
+    lookup = Mock(return_value=[_ipv4("8.8.8.8")])
+    sock = Mock()
+    context = Mock()
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket, "socket", Mock(return_value=sock))
+    monkeypatch.setattr(runtime.ssl, "create_default_context", Mock(return_value=context))
+    from unittest.mock import MagicMock
+    conn = MagicMock()
+    response = conn.getresponse.return_value.__enter__.return_value
+    response.status = 200
+    response.read.return_value = b'{"answer":"ok"}'
+    monkeypatch.setattr(runtime.http.client, "HTTPSConnection", Mock(return_value=conn))
+    agent = build_agent(_row_external(auth=SECRET))
+    assert agent.answer("你好").text == "ok"
+    lookup.assert_called_once()
+    sock.connect.assert_called_once_with(("8.8.8.8", 443))
+    context.wrap_socket.assert_called_once_with(sock, server_hostname="example.com")
+    assert conn.request.call_args.kwargs["headers"]["Authorization"] == SECRET
+    response.read.assert_called_once_with(MAX_RESPONSE_BYTES + 1)
+
+
+def test_http_error_bounded_read_and_no_config_echo(caplog):
+    stream = Mock()
+    stream.read.return_value = b'Authorization: Bearer unrelated {"region":"private"}' * 200
+    error = urllib.error.HTTPError("https://example.com", 401, "private", {}, stream)
+    agent, _ = _make_external(opener=FakeOpener(raises=error), auth=SECRET)
+    result = agent.answer("你好")
+    stream.read.assert_called_once_with(runtime.MAX_ERROR_BYTES)
+    stream.close.assert_called_once()
+    assert result.reason == "外部智能体返回 401：[已脱敏]"
+    for fragment in ("Authorization", "Bearer", "unrelated", "region", "private", SECRET):
+        assert fragment not in result.reason + caplog.text

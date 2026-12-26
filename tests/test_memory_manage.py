@@ -487,7 +487,7 @@ def _put_400_cases():
         pytest.param(
             "interests",
             {
-                "data": "this-is-not-json{",
+                "content": "this-is-not-json{",
                 "headers": {"Content-Type": "application/json"},
             },
             id="non_json_body",

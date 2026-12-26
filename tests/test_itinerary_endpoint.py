@@ -11,6 +11,9 @@
 
 所以这里显式断言 action_error 不存在、itinerary 真的出来了。
 """
+import socket
+from unittest.mock import Mock
+
 import pytest
 
 
@@ -49,15 +52,31 @@ def client(seed_beijing, monkeypatch):
     import app.services.llm as llm_mod
     from fastapi.testclient import TestClient
 
+    from app.main import app
+    from app.routers import chat
+    from app.services import narrative
+
+    def reject_network(*args, **kwargs):
+        pytest.fail("行程端点测试不应解析外部地址或建立网络连接")
+
+    monkeypatch.setattr(socket, "getaddrinfo", reject_network)
+    monkeypatch.setattr(socket, "create_connection", reject_network)
     fake = FakeLLMForItinerary()
     monkeypatch.setattr(llm_mod, "LLM", lambda: fake)
     monkeypatch.setattr(orch, "LLM", lambda: fake)
 
-    from app.main import app
-    # 匿名聊天按 client.host 限流，行程用例不应消耗其他模块的默认配额。
-    c = TestClient(app, client=("itinerary-test", 50000))
-    c.fake = fake
-    yield c
+    # narrative 在模块导入时绑定 LLM，叙述和评估都要单独替换。
+    narrator = Mock()
+    narrator.chat.return_value = "按行程顺序游览，途中留出休息时间。"
+    narrator.json_chat.return_value = {}
+    monkeypatch.setattr(narrative, "LLM", lambda: narrator)
+
+    # 与其他模块共用默认 testclient 地址，清理窗口，保留真实限流逻辑。
+    chat._anon_limiter._hits.clear()
+    try:
+        yield TestClient(app)
+    finally:
+        chat._anon_limiter._hits.clear()
 
 
 def test_generate_itinerary_has_no_action_error(client):
@@ -92,16 +111,9 @@ def test_generate_itinerary_attractions_are_in_db(client):
         assert s["name"] in db_names, f"行程里有库中不存在的景区：{s['name']}"
 
 
-def test_itinerary_not_delegated_to_agent(seed_beijing, monkeypatch):
+def test_itinerary_not_delegated_to_agent(client, monkeypatch):
     """生成行程时不该被地区智能体接管（智能体没有行程能力）"""
     import app.services.agents as agent_svc
-    import app.services.conversation.orchestrator as orch
-    import app.services.llm as llm_mod
-    from fastapi.testclient import TestClient
-
-    fake = FakeLLMForItinerary()
-    monkeypatch.setattr(llm_mod, "LLM", lambda: fake)
-    monkeypatch.setattr(orch, "LLM", lambda: fake)
 
     called = {"n": 0}
 
@@ -118,11 +130,10 @@ def test_itinerary_not_delegated_to_agent(seed_beijing, monkeypatch):
     monkeypatch.setattr(agent_svc, "find_region_agent",
                         lambda region, **kw: FakeAgent())
 
-    from app.main import app
-    c = TestClient(app)
-    r = c.post("/api/chat", json={"text": "北京帮我排一天的行程"})
+    r = client.post("/api/chat", json={"text": "北京帮我排一天的行程"})
     body = r.json()
 
+    assert r.status_code == 200, body
     assert called["n"] == 0, "排行程时智能体被调用了"
     assert body["delegated_to"]["kind"] == "local"
     assert body.get("itinerary"), "行程没生成"
@@ -160,8 +171,6 @@ def test_generate_intent_rejects_non_generate(text):
 
 @pytest.mark.parametrize("url", ["/api/itinerary", "/api/chat"])
 def test_injected_routes_preserve_generation_contract(client, monkeypatch, url):
-    from unittest.mock import Mock
-
     from app.services import itinerary_flow as flow
     from app.services.route_estimate import RouteEstimator, RouteEstimate
 
@@ -172,6 +181,9 @@ def test_injected_routes_preserve_generation_contract(client, monkeypatch, url):
     assert response.status_code == 200
     body = response.json()
     plan = body["itinerary"] if url == "/api/chat" else body
+    # 不能让叙述异常后的兜底响应冒充离线调用成功。
+    assert plan["narrative"] == "按行程顺序游览，途中留出休息时间。"
+    assert plan["assessment"] == {"intensity": "中", "strength": "", "suggestion": ""}
     stops = plan["stops"]
     assert len(stops) >= 2
     assert stops[1]["arrive"] == "10:20"
@@ -181,8 +193,6 @@ def test_injected_routes_preserve_generation_contract(client, monkeypatch, url):
 
 
 def test_route_timeout_matches_unconfigured_endpoint(client, monkeypatch):
-    from unittest.mock import Mock
-
     from app.services import itinerary_flow as flow
     from app.services.route_estimate import RouteEstimator
 

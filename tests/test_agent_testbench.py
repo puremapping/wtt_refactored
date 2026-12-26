@@ -123,8 +123,8 @@ def test_invalid_input_no_request(client, aid, opener, bad):
     opener.assert_not_called()
 
 
-def test_unsaved_form_over_real_loopback_http(client, aid):
-    """不替换传输层，检查正式请求的编码、协议和鉴权。"""
+def test_unsaved_form_over_real_loopback_http(client, aid, monkeypatch):
+    """仅为本例注入固定假站连接，仍检查 HTTP 编码、协议、鉴权及不跟随跳转。"""
     calls = []
 
     class Site(BaseHTTPRequestHandler):
@@ -152,7 +152,12 @@ def test_unsaved_form_over_real_loopback_http(client, aid):
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
-            base = f"http://127.0.0.1:{server.server_address[1]}"
+            def connect_fixture(host, port, timeout):
+                assert (host, port, timeout) == ("fixture.invalid", 80, 20)
+                return socket.create_connection(server.server_address, timeout)
+
+            monkeypatch.setattr(agent_runtime, "_connect_public", connect_fixture)
+            base = "http://fixture.invalid"
             edit = dict(agent_id=aid, protocol="dify", auth=NEW, region="上海")
             assert probe(client, endpoint=base + "/chat", **edit)["ok"]
             assert probe(client, endpoint=base + "/redirect", **edit)["code"] == "http_error"
