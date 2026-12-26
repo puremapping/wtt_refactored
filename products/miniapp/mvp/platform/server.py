@@ -125,7 +125,7 @@ def verify_token(token: str = Query(...)):
         return {"valid": False}
     user = next((u for u in DEMO_USERS.values()
                  if u["id"] == rec["user_id"]), None)
-    if not user and rec["connect"] is not None:
+    if not user and rec.get("connect") is not None:
         user = {"id": rec["user_id"], "nickname": "游客"}
     if not user:
         return {"valid": False}
@@ -205,19 +205,19 @@ def issue_context_token(user_id, session_id, *, connect=None, catalog=None):
 
 
 def _save_context(rec, profile, itinerary):
-    if rec["connect"] is None:
+    connect = rec.get("connect")
+    if connect is None:
         rec["snapshot"] = (profile, itinerary)
         return
 
-    # sessions.profile 是会话信封，不能覆盖同级 messages、turn、ready。
+    # 整体替换画像，省略的旧键也随之清除。保留同级 messages、turn、ready。
     # 在一个有归属条件的 UPDATE 中写入两个结构，不经 Python 读取任何对话原文。
-    with rec["connect"]() as conn:
+    with connect() as conn:
         data = json.dumps(profile, ensure_ascii=False)
         result = conn.execute("""
             UPDATE sessions SET
-                profile=json_set(profile, '$.profile',
-                    json_patch(COALESCE(json_extract(profile, '$.profile'), '{}'), ?)),
-                motivations=json_patch(COALESCE(motivations, '{}'), ?),
+                profile=json_set(profile, '$.profile', json(?)),
+                motivations=json(?),
                 itinerary=?
             WHERE id=? AND user_id=? AND json_type(profile)='object'
         """, (data, data, json.dumps(itinerary, ensure_ascii=False),
@@ -230,6 +230,8 @@ def _save_context(rec, profile, itinerary):
 async def inject_context(request: Request, token: str = ""):
     """提交当前登录会话的完整结构化画像和行程，错误响应不回显请求值。"""
     rec = _use_token(token)
+    if not rec.get("session_id"):
+        raise HTTPException(401, "令牌未绑定会话，请重新登录")
     try:
         body = await request.json()
         if not isinstance(body, dict):
@@ -243,7 +245,7 @@ async def inject_context(request: Request, token: str = ""):
         if set(body) - {"session_id", "user_id", "profile", "itinerary"}:
             raise ValueError
         raw = body.get("profile"), body.get("itinerary")
-        profile, plan = _project(*raw, rec["catalog"])
+        profile, plan = _project(*raw, rec.get("catalog", _CATALOG))
         if (not profile or not plan.get("stops") or len(plan["stops"]) > 50
                 or (profile, plan) != raw):
             raise ValueError
@@ -256,17 +258,19 @@ async def inject_context(request: Request, token: str = ""):
 
 
 def _read_context(rec, user):
-    if rec["connect"] is not None:
-        with rec["connect"]() as conn:
+    connect = rec.get("connect")
+    catalog = rec.get("catalog", _CATALOG)
+    if connect is not None:
+        with connect() as conn:
             row = conn.execute(
                 "SELECT json_extract(profile, '$.profile'), itinerary FROM sessions "
                 "WHERE id=? AND user_id=?", (rec["session_id"], rec["user_id"])).fetchone()
         if not row:
             raise HTTPException(404, "会话不存在或无权限")
-        return _project(json.loads(row[0] or "{}"), json.loads(row[1] or "{}"), rec["catalog"])
+        return _project(json.loads(row[0] or "{}"), json.loads(row[1] or "{}"), catalog)
     if "snapshot" in rec:
         return rec["snapshot"]
-    return _project(normalize_profile(user["profile"]), user.get("itinerary"), rec["catalog"])
+    return _project(normalize_profile(user["profile"]), user.get("itinerary"), catalog)
 
 
 @app.get("/api/context")
@@ -274,13 +278,13 @@ def get_context(token: str = Query(...)):
     """画像 + 行程 → 结构化 context（G1 缺口的 MVP 实现）。
 
     ⚠️ D1 已定（阿哲 2026-11-13）：**不留原话，只导出概括**。
-       - `profile.summary` 是用户原话的保留形态，留库内，**绝不出现在响应里**
+       - 旧画像中的 `profile.summary` 可能包含原话，**绝不出现在响应里**
        - 出平台的只有结构化字段 + 由它们拼出的概括（`profile_summary`）
        - 没有开关、没有 query 参数可以把它打开 —— 这是结构性约束，不是选项
     """
     rec = _use_token(token)
     user = next((u for u in DEMO_USERS.values() if u["id"] == rec["user_id"]), None)
-    if not user and rec["connect"] is None:
+    if not user and rec.get("connect") is None:
         raise HTTPException(401, "登录已失效，请重新登录")
     user = user or {"id": rec["user_id"], "nickname": "游客"}
     profile, itinerary = _read_context(rec, user)

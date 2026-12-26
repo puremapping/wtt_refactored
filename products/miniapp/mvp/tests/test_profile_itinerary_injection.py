@@ -100,6 +100,36 @@ def rows(db):
     return db.execute("SELECT * FROM sessions ORDER BY id").fetchall()
 
 
+def test_platform_replaces_profile_when_next_snapshot_omits_origin(platform):
+    token, db = platform
+    first = payload("s1")
+    assert post(token, first).status_code == 200
+    assert read(token)["profile"]["origin"] == "上海"
+
+    second = payload("s1")
+    del second["profile"]["origin"]
+    second["profile"]["pace"] = "适中"
+    reply = post(token, second)
+    assert reply.status_code == 200
+    assert reply.json()["profile"] == second["profile"]
+    assert read(token)["profile"] == second["profile"]
+    row = rows(db)[0]
+    assert json.loads(row[2])["profile"] == second["profile"]
+    assert json.loads(row[3]) == second["profile"]
+
+
+def test_legacy_token_without_session_can_read_but_not_write():
+    user = login()
+    token = user["token"]
+    rec = server._TOKENS[token]
+    for key in ("connect", "catalog", "session_id"):
+        del rec[key]
+    before = read(token)
+    assert_private(before)
+    assert post(token, payload(user["session_id"])).status_code == 401
+    assert read(token) == before
+
+
 def test_platform_storage_preserves_private_envelope(platform):
     token, db = platform
     before = rows(db)
@@ -110,7 +140,7 @@ def test_platform_storage_preserves_private_envelope(platform):
     assert before[1:] == after[1:]
     envelope = json.loads(after[0][2])
     old = json.loads(before[0][2])
-    assert envelope == {**old, "profile": {**old["profile"], **data["profile"]}}
+    assert envelope == {**old, "profile": data["profile"]}
     assert json.loads(after[0][3]) == data["profile"]
     assert json.loads(after[0][4]) == data["itinerary"]
     exported = read(token)
