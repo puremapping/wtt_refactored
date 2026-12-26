@@ -26,6 +26,7 @@
 | `design/DESIGN-source-evidence.md` | 多源证据模型与交叉验证规范：字段值域与 13 错误码、单表 upsert 原子导入、主客观交叉验证、只读 API/侧栏面板与模型喂料 |
 | `design/DESIGN-source-search.md` | 在线多源搜索与真实来源接入规范：Tavily 适配器与 `OnlineCitation` 9 键、可信度/结论确定性规则、6h 内存缓存与 5 降级码、`GET /api/evidence/search` + `POST /api/evidence/online-import`、`source_kind="web"` 在线证据映射、对话 `web_search` 闸门 G1–G7、前端联网区与 `wtt:chat-result` 事件 |
 | `design/DESIGN-source-feedback.md` | 信源反馈与优先级学习（防茧房）规范：信源键归一化与主体隔离、三态幂等反馈与原因白名单、半衰期有界权重公式、模型代表冲突覆盖与探索保底、4 个反馈/优先级操作与前端 6 纯函数及时间口径 |
+| `design/DESIGN-long-term-memory.md` | 长期记忆候选与确认机制规范（010）：4 字段有界值域与敏感双闸、候选表 9 列 / 记忆表 8 列（Memory 接口输出 9 键）与三态幂等状态机、来源证据片段、7 个 HTTP 操作（4 path）与写限流、前端 6 纯函数与 `web/me.html` 挂载（只维护 web/，回落目录已回退/删除） |
 
 ## research/ — 调研
 

@@ -224,6 +224,31 @@ CREATE TABLE IF NOT EXISTS source_feedback (
     updated_at  TEXT NOT NULL,
     UNIQUE (user_id, source_key, dimension)
 );
+
+CREATE TABLE IF NOT EXISTS memory_candidates (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    session_id  TEXT NOT NULL,
+    field       TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    evidence    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TEXT NOT NULL,
+    decided_at  TEXT NOT NULL DEFAULT '',
+    UNIQUE (user_id, session_id, field)
+);
+
+CREATE TABLE IF NOT EXISTS long_term_memories (
+    id                TEXT PRIMARY KEY,
+    user_id           TEXT NOT NULL,
+    field             TEXT NOT NULL,
+    value             TEXT NOT NULL,
+    source_session_id TEXT NOT NULL DEFAULT '',
+    evidence          TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+    UNIQUE (user_id, field)
+);
 """
 
 # 索引依赖 sessions.user_id，必须等 _migrate 补列之后再建

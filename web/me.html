@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/browse.css">
 <link rel="stylesheet" href="/src/me.css">
+  <link rel="stylesheet" href="/src/memory-panel.css">
 </head>
 <body>
 
@@ -46,6 +47,7 @@
       <button class="me-tab" data-pane="posts">我发布的</button>
       <button class="me-tab" data-pane="messages">消息</button>
       <button class="me-tab" data-pane="settings">设置</button>
+      <button class="me-tab" data-pane="longterm">长期记忆</button>
     </nav>
 
     <section id="pane-memories" class="pane">
@@ -81,9 +83,31 @@
         <button id="btn-logout" class="ghost">退出登录</button>
       </div>
     </section>
+
+    <section id="pane-longterm" class="pane hidden">
+      <div class="me-card ltm-card">
+        <h3>我的长期记忆</h3>
+        <p class="dim">这里只保存你确认过的稳定偏好。修改或删除立即生效，不影响当前这次对话画像。列表字段用逗号分隔。</p>
+        <div class="ltm-extract">
+          <label for="ltm-session-input">会话 ID：</label>
+          <input id="ltm-session-input" type="text" placeholder="请输入会话 ID" maxlength="100">
+          <button type="button" id="ltm-btn-extract" class="primary small">从会话提取偏好候选</button>
+          <button type="button" id="ltm-btn-refresh" class="ghost small">刷新</button>
+        </div>
+        <div id="ltm-msg" class="dim"></div>
+        <h4>待确认偏好候选</h4>
+        <div id="ltm-candidates"></div>
+        <h4>已记住的长期记忆</h4>
+        <div id="ltm-list"></div>
+        <div class="ltm-clear-row">
+          <button type="button" id="ltm-btn-clear-all" class="ghost">清空全部长期记忆</button>
+        </div>
+      </div>
+    </section>
   </div>
 </main>
 
 <script type="module" src="/src/me.js"></script>
+<script type="module" src="/src/memory-panel.js"></script>
 </body>
 </html>
