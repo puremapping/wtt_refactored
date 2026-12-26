@@ -26,17 +26,43 @@
 """
 from __future__ import annotations
 
+import http.client
+import ipaddress
 import json
+import socket
+import ssl
 import urllib.error
 import urllib.parse
-import urllib.request
-from contextlib import closing
+from contextlib import closing, suppress
 from typing import Any, Optional
 
 # 外部智能体响应体上限（1 MiB）。超过直接降级，不解析、不透传原文。
 MAX_RESPONSE_BYTES = 1024 * 1024
 
 _ALLOWED_SCHEMES = ("http", "https")
+MAX_ERROR_BYTES = 512
+
+
+class _BlockedAddress(ValueError):
+    pass
+
+
+def _public_ip(address):
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def _allowed_host(host):
+    host = host.rstrip(".").lower()
+    if not host or "%" in host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        return _public_ip(host)
+    except ValueError:
+        # 域名只在真正外呼时解析，创建、保存和列表校验不触发 DNS。
+        return ":" not in host
 
 
 def is_valid_endpoint(endpoint: Any) -> bool:
@@ -55,6 +81,7 @@ def is_valid_endpoint(endpoint: Any) -> bool:
         parsed = urllib.parse.urlsplit(url)
         # urlsplit 本身不校验端口，读取 .port 才会检查数字及范围。
         return (parsed.scheme in _ALLOWED_SCHEMES and bool(parsed.hostname)
+                and _allowed_host(parsed.hostname)
                 and parsed.username is None and parsed.port != 0
                 and not parsed.netloc.endswith(":"))
     except ValueError:
@@ -284,8 +311,11 @@ class ExternalAgent(RegionAgent):
             return "invalid_endpoint"
         try:
             raw = self._request(question.strip())
+        except _BlockedAddress:
+            return "invalid_endpoint"
         except urllib.error.HTTPError as exc:
-            exc.close()
+            with suppress(Exception):
+                exc.close()
             return "http_error"
         except TimeoutError:
             return "timeout"
@@ -317,18 +347,15 @@ class ExternalAgent(RegionAgent):
 
         try:
             raw = self._request(q, context)
+        except _BlockedAddress:
+            return self._degrade("调用地址不合法（仅支持公网地址）")
         except urllib.error.HTTPError as e:
-            # 把对方返回的错误正文带出来，不然只能看到「502」这种没用的信息
-            detail = ""
-            try:
-                with closing(e):
-                    detail = e.read(800).decode("utf-8", "replace")[:200]
-            except Exception:
-                pass
-            return self._degrade(
-                f"外部智能体返回 {e.code}：{detail}".rstrip("："))
-        except Exception as e:
-            return self._degrade(f"外部智能体调用失败: {e}")
+            # 任意错误体都可能夹带未知凭证，禁止将截断内容或异常文本拼入原因。
+            with suppress(Exception), closing(e):
+                e.read(MAX_ERROR_BYTES)
+            return self._degrade(f"外部智能体返回 {e.code}：[已脱敏]")
+        except Exception:
+            return self._degrade("外部智能体调用失败：[已脱敏]")
 
         size = self._response_size(raw)
         if size is not None and size > self.max_response_bytes:
@@ -338,27 +365,52 @@ class ExternalAgent(RegionAgent):
 
         try:
             text = self.protocol.parse_response(raw)
-        except Exception as e:
-            return self._degrade(f"解析外部返回失败: {e}")
+        except Exception:
+            return self._degrade("解析外部返回失败：[已脱敏]")
 
         if not text:
             return self._degrade("外部返回内容里没有回答")
         return Answer(text)
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """避免将 Authorization 发送到未经测试的跳转目标。"""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+def _connect_public(host, port, timeout):
+    """先检查所有解析结果，再直连已检查的 sockaddr，避免二次解析或代理改写。"""
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not addresses or not all(_public_ip(info[4][0]) for info in addresses):
+        raise _BlockedAddress()
+    for family, kind, proto, _, address in addresses:
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(address)
+            return sock
+        except OSError as exc:
+            sock.close()
+            last_error = exc
+    raise last_error
 
 
 def _default_opener(url: str, payload: dict, headers: dict, timeout: int) -> bytes:
+    if not is_valid_endpoint(url):
+        raise _BlockedAddress()
+    parsed = urllib.parse.urlsplit(url)
+    secure = parsed.scheme == "https"
+    host = parsed.hostname
+    port = parsed.port or (443 if secure else 80)
+    target = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
-        # 多读一个字节以区分恰好达限和超限，不信任 Content-Length。
-        return resp.read(MAX_RESPONSE_BYTES + 1)
+    connection = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+    with closing(connection(host, port, timeout=timeout)) as conn:
+        # 只替换底层 TCP 连接。HTTP Host、TLS SNI 和证书验证均使用原主机名。
+        with closing(_connect_public(host, port, timeout)) as sock:
+            conn.sock = (ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+                         if secure else sock)
+            conn.request("POST", target, body=body, headers=headers)
+            with conn.getresponse() as resp:
+                if not 200 <= resp.status < 300:
+                    # 不跟随跳转，绝不向其他主机转发 Authorization。
+                    raise urllib.error.HTTPError(url, resp.status, "HTTP error", {}, None)
+                return resp.read(MAX_RESPONSE_BYTES + 1)
 
 
 # ──────────────────────────────────────────────────────────────
