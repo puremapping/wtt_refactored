@@ -13,6 +13,10 @@ from app.services import conversation as convo_svc
 from app.services import itinerary as itin_svc
 from app.services import narrative as nar_svc
 from app.services import recommend as rec_svc
+from app.services.route_estimate import RouteEstimator
+
+# 默认不访问路线服务。注入带 provider 的实例后可跨行程复用路段缓存。
+route_estimator = RouteEstimator()
 
 # 「换一批」语义关键词 —— 用户不想再看到现有站点中的任何一个
 REGEN_KEYWORDS = ("换一批", "重新生成", "重新来", "再来一版",
@@ -111,6 +115,7 @@ def generate_itinerary(sid, hours_override=None, exclude=None, user_id=None):
 
     cand = build_candidates(profile, city=city)
     it = itin_svc.build_itinerary(cand, mot, hours, exclude=exclude)
+    route_estimator.apply(it)
     d = it.to_dict()
     d["city"] = city or ""
 
