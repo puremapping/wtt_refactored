@@ -21,20 +21,20 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 9
-          run_install: false
 
-      - name: Install web deps
-        run: pnpm --dir web install --frozen-lockfile
-
-      - name: Build web
-        run: pnpm --dir web build
+      # 构建前端产物（web/dist）。pytest 里依赖 dist 的契约用例在未构建时恒 skip，
+      # 先 build 让它们真正被断言。
+      - name: Build frontend
+        run: |
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: Python tests
         run: uv run pytest tests/ products/miniapp/mvp/tests/
 
-      - name: Node tests (all web/tests/*.test.js)
+      - name: Node tests
         run: node --test web/tests/*.test.js
