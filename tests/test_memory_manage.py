@@ -113,6 +113,31 @@ def _memory_rows(user_id=None):
         return [dict(r) for r in rows]
 
 
+def _candidate_rows(user_id=None, field=None, status=None):
+    """直查临时库候选表全部状态；表不存在返回 []。"""
+    clauses, params = [], []
+    if user_id is not None:
+        clauses.append("user_id=?")
+        params.append(user_id)
+    if field is not None:
+        clauses.append("field=?")
+        params.append(field)
+    if status is not None:
+        clauses.append("status=?")
+        params.append(status)
+    sql = "SELECT * FROM memory_candidates"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    with db.connect() as conn:
+        try:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        except Exception as exc:
+            if "no such table" in str(exc).lower():
+                return []
+            raise
+    return [dict(r) for r in rows]
+
+
 def _row_count_by_id(memory_id):
     with db.connect() as conn:
         row = conn.execute(
@@ -668,6 +693,72 @@ def test_api_provenance_and_source_session_deleted(client):
         assert item["source_session_id"] in source_sids
         assert isinstance(item["evidence"], str) and len(item["evidence"]) <= 60
     assert len(m.list_memories(USER_A["id"])) == len(mems)
+
+
+def test_api_delete_and_clear_sync_candidates(client):
+    """DELETE /{mid} 与 DELETE /api/memories 同步清理本人候选，响应形状与幂等不变。"""
+    m = _svc()
+    _login(USER_A)
+    mems_a = _make_memories(m, USER_A["id"], now=T0)
+    pace_mem = _pick(mems_a, "pace")
+
+    # 追加同会话的 pending 与 rejected 候选，覆盖全部状态
+    s3 = "sess-uA-3"
+    _save_conv(
+        s3,
+        USER_A["id"],
+        {"pace": "紧凑", "interests": ["博物馆"]},
+        "想试试紧凑节奏，顺便逛博物馆",
+    )
+    cands_s3 = m.refresh_candidates({"id": USER_A["id"]}, s3, now=T0)
+    int_pending = next(c for c in cands_s3 if c["field"] == "interests")
+    m.act_on_candidate(USER_A["id"], int_pending["id"], "reject", now=T0)
+
+    _login(USER_B)
+    mems_b = _make_memories(m, USER_B["id"], now=T0)
+    b_cands_before = _candidate_rows(USER_B["id"])
+    b_mems_before = _memory_rows(USER_B["id"])
+
+    _login(USER_A)
+    a_cands_before = _candidate_rows(USER_A["id"])
+    assert {r["status"] for r in a_cands_before} == {"pending", "accepted", "rejected"}
+
+    # 1) DELETE /{mid}：响应形状不变；同字段全部状态候选清零，其他字段保留
+    r_del = client.delete(f"{MEMORIES_URL}/{pace_mem['id']}")
+    assert r_del.status_code == 200
+    assert r_del.json() == {"ok": True, "deleted": 1}
+    assert _candidate_rows(USER_A["id"], field="pace") == []
+    assert _candidate_rows(USER_A["id"], field="companions")
+    assert _candidate_rows(USER_A["id"], field="interests")
+    assert _candidate_rows(USER_A["id"], field="avoid")
+    assert "pace" not in [i["field"] for i in _get_items(client)]
+    assert _candidate_rows(USER_B["id"]) == b_cands_before
+    assert _memory_rows(USER_B["id"]) == b_mems_before
+
+    # 重复 DELETE /{mid} → 404 且候选不变
+    a_cands_after_del = _candidate_rows(USER_A["id"])
+    r_del2 = client.delete(f"{MEMORIES_URL}/{pace_mem['id']}")
+    assert r_del2.status_code == 404
+    assert _candidate_rows(USER_A["id"]) == a_cands_after_del
+
+    # 2) DELETE /api/memories：响应形状不变，返回记忆条数，本人候选全清，幂等
+    remain = len(_get_items(client))
+    assert remain > 0
+    r_clear = client.delete(MEMORIES_URL)
+    assert r_clear.status_code == 200
+    assert r_clear.json() == {"ok": True, "cleared": remain}
+    assert _get_items(client) == []
+    assert _candidate_rows(USER_A["id"]) == []
+    assert _candidate_rows(USER_B["id"]) == b_cands_before
+    assert _memory_rows(USER_B["id"]) == b_mems_before
+
+    r_clear2 = client.delete(MEMORIES_URL)
+    assert r_clear2.status_code == 200
+    assert r_clear2.json() == {"ok": True, "cleared": 0}
+    assert _candidate_rows(USER_B["id"]) == b_cands_before
+
+    _login(USER_B)
+    assert len(_get_items(client)) == len(mems_b)
 
 
 def test_api_real_db_absent_after_manage_ops(client):

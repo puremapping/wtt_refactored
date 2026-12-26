@@ -10,6 +10,7 @@
 - 全程断言真实 ``data/wtt.db``（含 ``-wal``/``-shm``）不存在；零网络/LLM/``git`` 写操作。
 """
 import importlib
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -85,6 +86,34 @@ def _row_count(tmp_db, table):
                 return 0
             raise
     return int(row[0])
+
+
+def _candidate_rows(tmp_db, user_id=None, field=None, status=None):
+    """直查临时库候选全部状态（pending/accepted/rejected）；表不存在返回 []。"""
+    db_module = _db()
+    assert Path(db_module.DB_PATH).resolve() == Path(tmp_db).resolve()
+    _assert_real_db_absent()
+    clauses, params = [], []
+    if user_id is not None:
+        clauses.append("user_id=?")
+        params.append(user_id)
+    if field is not None:
+        clauses.append("field=?")
+        params.append(field)
+    if status is not None:
+        clauses.append("status=?")
+        params.append(status)
+    sql = "SELECT * FROM memory_candidates"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    with db_module.connect() as conn:
+        try:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower():
+                return []
+            raise
+    return [dict(r) for r in rows]
 
 
 def _save_session(session_id, profile, user_id="uA", messages=None, turn=3):
@@ -321,6 +350,99 @@ def test_find_evidence_snippet_truncates_long_message_and_max_len():
     shorter = m.find_evidence_snippet(messages, "interests", ["古建筑"], max_len=20)
     assert isinstance(shorter, str)
     assert len(shorter) <= 20
+
+
+def test_find_evidence_snippet_blocks_sensitive_window():
+    """敏感词落在证据窗口内 → 返回空串；窗口外仍按原规则截取。"""
+    m = _svc()
+    # 敏感词与身份证号位于关键词前的 10 字窗口
+    msg = "另外喜欢博物馆和古建筑，身份证号是110101199901011234"
+    messages = [{"role": "user", "content": msg}]
+    assert m.find_evidence_snippet(messages, "interests", ["博物馆", "古建筑"]) == ""
+    assert m.find_evidence_snippet(messages, "interests", ["古建筑"]) == ""
+
+    # 敏感词位于关键词后的 60 字窗口
+    assert m.find_evidence_snippet(
+        [{"role": "user", "content": "喜欢博物馆，家庭住址是成都市武侯区"}],
+        "interests", ["博物馆"],
+    ) == ""
+
+    # 敏感词远离关键词窗口 → 仍截取该窗口（不误伤正常原话片段）
+    far = [
+        {"role": "user", "content": "身份证号是110101199901011234，" + "闲聊" * 20 + "另外喜欢博物馆"}
+    ]
+    snippet = m.find_evidence_snippet(far, "interests", ["博物馆"])
+    assert snippet and "博物馆" in snippet and "身份证" not in snippet
+    assert len(snippet) <= 60
+
+
+def test_find_evidence_snippet_keeps_non_sensitive_semantics():
+    """非敏感窗口保持原语义、角色限定与长度不变；assistant 敏感词不误伤。"""
+    m = _svc()
+    content = "平时逛展较多，另外喜欢博物馆和古建筑，节奏松散一点"
+    key = "博物馆"
+    pos = content.find(key)
+    start = max(0, pos - 10)
+    expected = content[start:start + 60].strip()
+    messages = [
+        {"role": "assistant", "content": "身份证号是110101199901011234，您喜欢博物馆吗？"},
+        {"role": "user", "content": content},
+    ]
+    assert m.find_evidence_snippet(messages, "interests", ["博物馆", "古建筑"]) == expected
+    assert len(expected) <= 60
+
+
+def test_extract_profile_candidates_sensitive_window_evidence_empty():
+    """extract_profile_candidates 传递敏感闸结果：敏感窗口 evidence 为空，其余字段不变。"""
+    m = _svc()
+    profile = {"pace": "松散", "interests": ["博物馆", "古建筑"]}
+    messages = [
+        {"role": "user", "content": "另外喜欢博物馆和古建筑，身份证号是110101199901011234"},
+        {"role": "user", "content": "我偏好松散的节奏"},
+    ]
+    items = m.extract_profile_candidates(profile, messages)
+    by_field = {i["field"]: i for i in items}
+    assert by_field["interests"]["value"] == ["博物馆", "古建筑"]
+    assert by_field["interests"]["evidence"] == ""
+    assert by_field["pace"]["evidence"] == "我偏好松散的节奏"
+
+
+def test_owner_id_card_repro_evidence_empty_and_db_clean(tmp_db):
+    """owner 原始复现：11+ 连续数字守卫置空证据，DB value/evidence 无 18 位数字串。"""
+    m = _svc()
+    sid = "ses_uA_owner_repro"
+    content = "我身份证号是110101199901011234，另外喜欢博物馆和古建筑"
+    messages = [{"role": "user", "content": content}]
+    # 关键词「博物馆」回看起点落在 18 位数字内部，扩展后 11+ 数字守卫命中
+    assert m.find_evidence_snippet(messages, "interests", ["博物馆", "古建筑"]) == ""
+    assert m.find_evidence_snippet(messages, "interests", ["古建筑"]) == ""
+
+    _save_session(
+        sid, {"interests": ["博物馆", "古建筑"]}, user_id="uA", messages=messages
+    )
+    cands = m.refresh_candidates(_user("uA"), sid, now=T0)
+    assert len(cands) == 1 and cands[0]["evidence"] == ""
+    res = m.act_on_candidate("uA", cands[0]["id"], "confirm", now=T0)
+    assert res["memory"]["evidence"] == "" and res["candidate"]["evidence"] == ""
+
+    with _db().connect() as conn:
+        mem_rows = [
+            dict(r) for r in conn.execute("SELECT * FROM long_term_memories").fetchall()
+        ]
+    for row in mem_rows + _candidate_rows(tmp_db):
+        for col in ("value", "evidence"):
+            text = row.get(col) or ""
+            assert "110101199901011234" not in text
+            assert not re.search(r"\d{11,}", text), f"DB {col} 含 11+ 连续数字: {text!r}"
+
+    # 非敏感普通文本仍正常截取（含 10 位数字标记不误伤）
+    normal = "我出门喜欢慢一点节奏松散，原话证据独特标记QWEASDZXC1234567890"
+    normal_snippet = m.find_evidence_snippet(
+        [{"role": "user", "content": normal}], "pace", "松散"
+    )
+    assert normal_snippet and "松散" in normal_snippet
+    assert "QWEASDZXC1234567890" in normal_snippet
+    assert len(normal_snippet) <= 60
 
 
 # ---------------------------------------------------------------------------
@@ -611,3 +733,103 @@ def test_list_candidates_only_pending_diff_value_and_memory_fields_order(tmp_db)
         assert c["status"] == "pending"
         assert c["value"] != memories_by_field.get(c["field"])
         _assert_candidate_shape(c, m)
+
+
+# ---------------------------------------------------------------------------
+# 6. 删除/清空记忆同步清理候选残留（P1-2）
+# ---------------------------------------------------------------------------
+
+def test_clear_memories_clears_own_candidates_all_statuses_only(tmp_db):
+    m = _svc()
+    s1 = "ses_uA_clear1"
+    s2 = "ses_uA_clear2"
+    _save_session(
+        s1, {"pace": "松散", "interests": ["古建筑"], "avoid": ["爬山"]}, user_id="uA"
+    )
+    for c in m.refresh_candidates(_user("uA"), s1, now=T0):
+        if c["field"] in ("pace", "interests"):
+            m.act_on_candidate("uA", c["id"], "confirm", now=T0)
+        else:
+            m.act_on_candidate("uA", c["id"], "reject", now=T0)
+    _save_session(s2, {"companions": "朋友", "pace": "紧凑"}, user_id="uA")
+    m.refresh_candidates(_user("uA"), s2, now=T0 + timedelta(minutes=1))
+
+    sb = "ses_uB_clear1"
+    sb2 = "ses_uB_clear2"
+    _save_session(sb, {"pace": "适中", "interests": ["博物馆"]}, user_id="uB")
+    for c in m.refresh_candidates(_user("uB"), sb, now=T0):
+        if c["field"] == "pace":
+            m.act_on_candidate("uB", c["id"], "confirm", now=T0)
+        else:
+            m.act_on_candidate("uB", c["id"], "reject", now=T0)
+    _save_session(sb2, {"avoid": ["人多"]}, user_id="uB")
+    m.refresh_candidates(_user("uB"), sb2, now=T0 + timedelta(minutes=1))
+
+    a_cands_before = _candidate_rows(tmp_db, "uA")
+    b_cands_before = _candidate_rows(tmp_db, "uB")
+    b_mems_before = m.list_memories("uB")
+    assert {r["status"] for r in a_cands_before} == {"pending", "accepted", "rejected"}
+    assert {r["status"] for r in b_cands_before} == {"pending", "accepted", "rejected"}
+
+    cleared = m.clear_memories("uA")
+    assert cleared == 2, "返回记忆条数而非候选条数"
+    assert _candidate_rows(tmp_db, "uA") == []
+    assert _row_count(tmp_db, "memory_candidates") == len(b_cands_before)
+    assert _candidate_rows(tmp_db, "uB") == b_cands_before
+    assert m.list_memories("uB") == b_mems_before
+
+    # 幂等重复清空返回 0，他人候选仍不变
+    assert m.clear_memories("uA") == 0
+    assert _candidate_rows(tmp_db, "uA") == []
+    assert _candidate_rows(tmp_db, "uB") == b_cands_before
+
+
+def test_delete_memory_clears_same_field_candidates_only(tmp_db):
+    m = _svc()
+    s1 = "ses_uA_del1"
+    s2 = "ses_uA_del2"
+    s3 = "ses_uA_del3"
+    _save_session(s1, {"pace": "松散", "interests": ["古建筑"]}, user_id="uA")
+    for c in m.refresh_candidates(_user("uA"), s1, now=T0):
+        m.act_on_candidate("uA", c["id"], "confirm", now=T0)
+    _save_session(s2, {"pace": "紧凑", "companions": "朋友"}, user_id="uA")
+    m.refresh_candidates(_user("uA"), s2, now=T0 + timedelta(minutes=1))
+    _save_session(s3, {"pace": "适中"}, user_id="uA")
+    rej = next(
+        c for c in m.refresh_candidates(_user("uA"), s3, now=T0 + timedelta(minutes=2))
+        if c["field"] == "pace"
+    )
+    m.act_on_candidate("uA", rej["id"], "reject", now=T0 + timedelta(minutes=3))
+
+    sb = "ses_uB_del1"
+    _save_session(sb, {"pace": "适中", "interests": ["博物馆"]}, user_id="uB")
+    b_cands = m.refresh_candidates(_user("uB"), sb, now=T0)
+    b_pace = next(c for c in b_cands if c["field"] == "pace")
+    b_mem = m.act_on_candidate("uB", b_pace["id"], "confirm", now=T0)["memory"]
+
+    a_cands_before = _candidate_rows(tmp_db, "uA")
+    b_cands_before = _candidate_rows(tmp_db, "uB")
+    b_mems_before = m.list_memories("uB")
+    assert {r["status"] for r in _candidate_rows(tmp_db, "uA", field="pace")} == {
+        "pending", "accepted", "rejected"
+    }
+
+    # 越权/不存在 delete → False，双方候选零变化
+    assert m.delete_memory("uA", b_mem["id"]) is False
+    assert m.delete_memory("uA", "m_nonexistent_us2_del") is False
+    assert _candidate_rows(tmp_db, "uA") == a_cands_before
+    assert _candidate_rows(tmp_db, "uB") == b_cands_before
+
+    pace_mem = next(x for x in m.list_memories("uA") if x["field"] == "pace")
+    assert m.delete_memory("uA", pace_mem["id"]) is True
+    assert _candidate_rows(tmp_db, "uA", field="pace") == []
+    assert len(_candidate_rows(tmp_db, "uA", field="interests")) == 1
+    assert len(_candidate_rows(tmp_db, "uA", field="companions")) == 1
+    assert _candidate_rows(tmp_db, "uB") == b_cands_before
+    assert m.list_memories("uB") == b_mems_before
+
+    # 重复删除 → False，候选不被再次改动
+    assert m.delete_memory("uA", pace_mem["id"]) is False
+    assert _candidate_rows(tmp_db, "uA") == [
+        r for r in a_cands_before if r["field"] != "pace"
+    ]

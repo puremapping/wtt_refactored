@@ -562,6 +562,8 @@ def test_mapi_write_rate_limit(client, monkeypatch):
 #    events·日志·画像·证据表零污染（仅末尾追加，不改上面任何已有行）
 # ---------------------------------------------------------------------------
 import logging  # noqa: E402  （追加段落自带依赖）
+import re  # noqa: E402
+from uuid import uuid4  # noqa: E402
 
 _GUARD_SENSITIVE_SAMPLES = [
     pytest.param("身份证号110101199001011234", id="id_card"),
@@ -602,6 +604,137 @@ def _guard_assert_no_sensitive_in_db(words=_GUARD_SENSITIVE_WORDS):
                 assert word not in text, (
                     f"库中 {col} 出现敏感词「{word}」: {text!r}"
                 )
+
+
+def _guard_insert_candidate(user_id, session_id, field, value_json, evidence=""):
+    """在临时库补一条 pending 候选，不新增会话（用于清理后重建确认路径）。"""
+    cid = f"mc_guard_{uuid4().hex}"
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO memory_candidates "
+            "(id, user_id, session_id, field, value, evidence, status, created_at, decided_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, '')",
+            (cid, user_id, session_id, field, value_json, evidence, "2026-12-26T15:00:00"),
+        )
+    return cid
+
+
+def test_guard_sensitive_evidence_window_blocked(client):
+    """证据片段敏感闸：含身份证号与「博物馆」的用户消息 → 候选/确认记忆 evidence 为空。"""
+    _login(USER_A)
+    sid = "sess-guard-evidence-sens"
+    message = "另外喜欢博物馆和古建筑，身份证号是110101199901011234"
+    _save_conv(
+        sid,
+        USER_A["id"],
+        {"pace": "松散", "interests": ["博物馆", "古建筑"]},
+        messages=[{"role": "user", "content": message}],
+    )
+
+    r_gen = client.post(CANDIDATES_URL, json={"session_id": sid})
+    assert r_gen.status_code == 200, (
+        f"提取候选期望 200，实际 {r_gen.status_code}: {r_gen.text[:200]}"
+    )
+    items = r_gen.json()["items"]
+    assert {i["field"] for i in items} == {"pace", "interests"}
+    for item in items:
+        assert set(item.keys()) == CANDIDATE_KEYS
+        assert item["evidence"] == "", (
+            f"候选 evidence 不得落库含敏感词的原话片段: {item['evidence']!r}"
+        )
+    assert "身份证" not in r_gen.text
+    assert "110101199901011234" not in r_gen.text
+
+    for item in items:
+        r_conf = client.post(
+            f"{CANDIDATES_URL}/{item['id']}", json={"action": "confirm"}
+        )
+        assert r_conf.status_code == 200, (
+            f"confirm 期望 200，实际 {r_conf.status_code}: {r_conf.text[:200]}"
+        )
+        body = r_conf.json()
+        assert set(body.keys()) == ACT_BODY_KEYS
+        assert set(body["memory"].keys()) == MEMORY_KEYS
+        assert body["memory"]["evidence"] == ""
+        assert body["candidate"]["evidence"] == ""
+    assert "110101199901011234" not in r_conf.text
+
+    g_mem = client.get(MEMORIES_URL)
+    assert g_mem.status_code == 200
+    mem_items = g_mem.json()["items"]
+    assert len(mem_items) == 2
+    assert all(m["evidence"] == "" for m in mem_items)
+
+    # DB 中记忆/候选的 value 与 evidence 均无敏感词与身份证号
+    _guard_assert_no_sensitive_in_db()
+    for row in _memory_rows() + _candidate_rows():
+        for col in ("value", "evidence"):
+            assert "110101199901011234" not in (row.get(col) or "")
+    _assert_no_repo_db()
+
+
+def test_guard_owner_id_card_repro_evidence_empty(client):
+    """owner 原始复现：11+ 连续数字守卫 → evidence 为空、DB 无 18 位数字串，普通文本不误伤。"""
+    _login(USER_A)
+    sid = "sess-guard-owner-idcard"
+    message = "我身份证号是110101199901011234，另外喜欢博物馆和古建筑"
+    _save_conv(
+        sid,
+        USER_A["id"],
+        {"interests": ["博物馆", "古建筑"]},
+        messages=[{"role": "user", "content": message}],
+    )
+
+    r_gen = client.post(CANDIDATES_URL, json={"session_id": sid})
+    assert r_gen.status_code == 200, (
+        f"提取候选期望 200，实际 {r_gen.status_code}: {r_gen.text[:200]}"
+    )
+    items = r_gen.json()["items"]
+    assert len(items) == 1 and items[0]["field"] == "interests"
+    assert items[0]["evidence"] == ""
+    assert "110101199901011234" not in r_gen.text
+
+    r_conf = client.post(
+        f"{CANDIDATES_URL}/{items[0]['id']}", json={"action": "confirm"}
+    )
+    assert r_conf.status_code == 200, (
+        f"confirm 期望 200，实际 {r_conf.status_code}: {r_conf.text[:200]}"
+    )
+    body = r_conf.json()
+    assert set(body.keys()) == ACT_BODY_KEYS
+    assert set(body["memory"].keys()) == MEMORY_KEYS
+    assert body["memory"]["evidence"] == ""
+    assert body["candidate"]["evidence"] == ""
+    assert "110101199901011234" not in r_conf.text
+
+    g_mem = client.get(MEMORIES_URL)
+    assert g_mem.status_code == 200
+    mem_items = g_mem.json()["items"]
+    assert len(mem_items) == 1 and mem_items[0]["evidence"] == ""
+
+    _guard_assert_no_sensitive_in_db()
+    for row in _memory_rows() + _candidate_rows():
+        for col in ("value", "evidence"):
+            text = row.get(col) or ""
+            assert "110101199901011234" not in text
+            assert not re.search(r"\d{11,}", text), f"DB {col} 含 11+ 连续数字: {text!r}"
+
+    # 非敏感普通文本仍正常截取（含 10 位数字标记不误伤）
+    normal_sid = "sess-guard-owner-normal"
+    normal_msg = "我出门喜欢慢一点节奏松散，原话证据独特标记QWEASDZXC1234567890"
+    _save_conv(
+        normal_sid,
+        USER_A["id"],
+        {"pace": "松散"},
+        messages=[{"role": "user", "content": normal_msg}],
+    )
+    r_normal = client.post(CANDIDATES_URL, json={"session_id": normal_sid})
+    assert r_normal.status_code == 200
+    normal_items = r_normal.json()["items"]
+    assert len(normal_items) == 1
+    assert "松散" in normal_items[0]["evidence"]
+    assert "QWEASDZXC1234567890" in normal_items[0]["evidence"]
+    _assert_no_repo_db()
 
 
 def test_guard_unauth_all_ops_401(client):
@@ -1002,9 +1135,15 @@ def test_guard_no_events_log_profile_pollution(client, caplog):
         )
         assert r_del.json() == {"ok": True, "deleted": 1}
 
-        # 6) 再确认（pace 记忆已删 → 重建记忆）
-        r_reconf = client.post(
+        # 6) 删除单条后同字段候选已同步清理；补回 pace 候选再确认（重建记忆）
+        r_stale = client.post(
             f"{CANDIDATES_URL}/{cand_pace['id']}", json={"action": "confirm"}
+        )
+        assert r_stale.status_code == 404, "删除记忆后同字段候选应已清理"
+        assert all(r["field"] != "pace" for r in _candidate_rows(USER_A["id"]))
+        pace_cid = _guard_insert_candidate(USER_A["id"], s1, "pace", '"松散"')
+        r_reconf = client.post(
+            f"{CANDIDATES_URL}/{pace_cid}", json={"action": "confirm"}
         )
         assert r_reconf.status_code == 200, (
             f"再确认期望 200，实际 {r_reconf.status_code}: {r_reconf.text[:200]}"
@@ -1014,7 +1153,7 @@ def test_guard_no_events_log_profile_pollution(client, caplog):
         assert len(mem_pace2["evidence"]) <= 60
         evidence_lens.append(len(mem_pace2["evidence"]))
 
-        # 7) DELETE /api/memories 清空
+        # 7) DELETE /api/memories 清空（同时清理本人全部候选）
         r_clear = client.delete(MEMORIES_URL)
         assert r_clear.status_code == 200, (
             f"清空期望 200，实际 {r_clear.status_code}: {r_clear.text[:200]}"
@@ -1023,6 +1162,7 @@ def test_guard_no_events_log_profile_pollution(client, caplog):
         assert set(clear_body.keys()) == {"ok", "cleared"}
         assert clear_body["ok"] is True and clear_body["cleared"] == 2
         assert _memory_rows(USER_A["id"]) == []
+        assert _candidate_rows(USER_A["id"]) == []
 
     # ── 零污染断言 ──
     assert all(n <= 60 for n in evidence_lens)
@@ -1043,8 +1183,11 @@ def test_guard_no_events_log_profile_pollution(client, caplog):
         assert ev not in caplog.text, "日志不得打印 evidence 原文片段"
 
     # ── 来源追溯 + 来源会话删除后的降级行为 ──
+    int_cid = _guard_insert_candidate(
+        USER_A["id"], s1, "interests", '["古建筑"]'
+    )
     r_after = client.post(
-        f"{CANDIDATES_URL}/{cand_int['id']}", json={"action": "confirm"}
+        f"{CANDIDATES_URL}/{int_cid}", json={"action": "confirm"}
     )
     assert r_after.status_code == 200, (
         f"清空后再次确认期望 200，实际 {r_after.status_code}: {r_after.text[:200]}"

@@ -9,6 +9,7 @@
 - 不打含记忆/证据原文的日志。
 """
 import json
+import re
 import sqlite3
 from datetime import datetime
 from uuid import uuid4
@@ -34,6 +35,8 @@ MAX_ITEM_LEN = 60
 MAX_LIST_ITEMS = 30
 EVIDENCE_MAX_LEN = 60
 MAX_SESSION_ID_LEN = 100
+LONG_DIGIT_RUN_LEN = 11  # 连续 11 位及以上数字视为疑似证件/账号串，证据片段直接置空
+_LONG_DIGIT_RUN_RE = re.compile(rf"\d{{{LONG_DIGIT_RUN_LEN},}}")
 
 SENSITIVE_KEYWORDS = (
     "身份证", "银行卡", "手机号", "电话号码", "电话", "微信",
@@ -159,7 +162,16 @@ def find_evidence_snippet(messages, field, value, max_len=EVIDENCE_MAX_LEN) -> s
         pos = content.find(key)
         if pos >= 0:
             start = max(0, pos - 10)
-            return content[start:start + max_len].strip()
+            # 回看起点落在数字串内部时，向前扩展到完整数字串开头，避免仅截到半截数字
+            for run in re.finditer(r"\d+", content):
+                if run.start() < start < run.end():
+                    start = run.start()
+                    break
+            snippet = content[start:start + max_len].strip()
+            # 敏感闸：命中敏感词或连续 11 位及以上数字时不落库用户原话片段
+            if is_sensitive(snippet) or _LONG_DIGIT_RUN_RE.search(snippet):
+                return ""
+            return snippet
     return ""
 
 
@@ -499,19 +511,28 @@ def update_memory(user_id: str, memory_id: str, value, *, now=None) -> dict:
 
 
 def delete_memory(user_id: str, memory_id: str) -> bool:
-    """物理删除本人某条长期记忆；删除成功 True，不存在或越权 False。"""
+    """物理删除本人某条长期记忆，并同步清理该字段的全部本人候选；不存在或越权 False。"""
     with db.connect() as conn:
         _ensure_tables(conn)
-        cur = conn.execute(
+        row = conn.execute(
+            "SELECT field FROM long_term_memories WHERE id=? AND user_id=?",
+            (memory_id, user_id),
+        ).fetchone()
+        if row is None:
+            return False
+        conn.execute(
             "DELETE FROM long_term_memories WHERE id=? AND user_id=?",
             (memory_id, user_id),
         )
-        deleted = cur.rowcount > 0
-    return deleted
+        conn.execute(
+            "DELETE FROM memory_candidates WHERE user_id=? AND field=?",
+            (user_id, row["field"]),
+        )
+    return True
 
 
 def clear_memories(user_id: str) -> int:
-    """清空本人全部长期记忆并返回删除条数（幂等，无记忆返回 0）。"""
+    """清空本人全部长期记忆与候选，返回记忆删除条数（幂等，无记忆返回 0）。"""
     with db.connect() as conn:
         _ensure_tables(conn)
         cur = conn.execute(
@@ -519,4 +540,8 @@ def clear_memories(user_id: str) -> int:
             (user_id,),
         )
         cleared = int(cur.rowcount)
+        conn.execute(
+            "DELETE FROM memory_candidates WHERE user_id=?",
+            (user_id,),
+        )
     return cleared
