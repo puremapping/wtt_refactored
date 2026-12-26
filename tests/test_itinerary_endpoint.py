@@ -54,7 +54,8 @@ def client(seed_beijing, monkeypatch):
     monkeypatch.setattr(orch, "LLM", lambda: fake)
 
     from app.main import app
-    c = TestClient(app)
+    # 匿名聊天按 client.host 限流，行程用例不应消耗其他模块的默认配额。
+    c = TestClient(app, client=("itinerary-test", 50000))
     c.fake = fake
     yield c
 
