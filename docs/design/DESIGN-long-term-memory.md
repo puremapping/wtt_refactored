@@ -33,6 +33,7 @@
 | `MAX_ITEM_LEN` | `60`（单个字符串或列表项最大字符数，strip 后计） |
 | `MAX_LIST_ITEMS` | `30`（列表最多项数） |
 | `EVIDENCE_MAX_LEN` | `60`（`evidence` 片段最大字符数） |
+| `LONG_DIGIT_RUN_LEN` | `11`（证据片段敏感闸：连续 11 位及以上数字视为疑似证件/账号串，证据置 `""`；`_LONG_DIGIT_RUN_RE = re.compile(rf"\d{{{LONG_DIGIT_RUN_LEN},}}")`，避免误伤既有 10 位数字证据标记 `QWEASDZXC1234567890`） |
 | `MAX_SESSION_ID_LEN` | `100`（`session_id` 最大字符数） |
 
 其余画像字段（`destination`/`origin`/`hours`/`primary`/`secondary`/`primary_intensity`/`must_see`/`summary` 及 `_` 内部键）一律视为本次旅行参数，**不生成候选、不写入长期记忆**。
@@ -82,10 +83,11 @@ SENSITIVE_KEYWORDS = (
 
 逐项清单：身份证、银行卡、手机号、电话号码、电话、微信、家庭住址、住址、户口本、护照、健康、病史、病历、癌症、艾滋、糖尿病、高血压、宗教、佛教、基督教、伊斯兰、道教、穆斯林、党员、政治立场、党派、同性恋、异性恋、性取向、怀孕、流产、工资、收入、存款、资产。
 
-### 2.2 双闸拦截
+### 2.2 三闸拦截
 
 1. **第一闸（候选提取）**：字段值（含列表任一项）命中敏感词时，不生成候选——列表项敏感使 `validate_memory_value` 抛 `ValueError`，从而使**整字段在提取阶段被跳过**（「敏感永不进候选」，宁缺毋滥，不静默剔除单条后留下半截列表）。
 2. **第二闸（确认/编辑写入）**：`act_on_candidate(..., "confirm", ...)`（含编辑后的 `value`）与 `update_memory` 以及 `validate_memory_value` 内部均检查 `is_sensitive`，命中即抛 `ValueError` → HTTP **400** 且**零写库**。防止用户或调用方绕过候选提取直接把敏感信息写入 `long_term_memories`。
+3. **第三闸（证据片段，见 §5.1）**：`find_evidence_snippet` 截取用户原话片段后，命中 `is_sensitive(snippet)` **或**含连续 11 位及以上数字（`LONG_DIGIT_RUN_LEN = 11`）即返回 `""` 不落库，避免从原话窗口泄漏证件/账号数字串；截取前把回看起点扩展到完整数字串开头以防截到半截数字。阈值 11 位不误伤既有 10 位数字证据标记 `QWEASDZXC1234567890`。
 
 词表刻意**不放宽泛单字或泛词**（不放「政治」以免误伤「政治历史景点」类兴趣、不放「病」单字以免误伤「看病/药材文化」类正常词）；正常兴趣样例如「古建筑」「咖啡馆」「美食」「博物馆」均不得被误判敏感。不用 LLM 判断敏感（零 LLM 与确定性要求）。
 
@@ -124,6 +126,7 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 - 候选表 `memory_candidates` 9 列：`id`、`user_id`、`session_id`、`field`、`value`、`evidence`、`status`、`created_at`、`decided_at`；唯一约束 **`UNIQUE(user_id, session_id, field)`**。
 - 记忆表 `long_term_memories` 物理列 8 列（契约文字口径称 9 列）：`id`、`user_id`、`field`、`value`、`source_session_id`、`evidence`、`created_at`、`updated_at`；唯一约束 **`UNIQUE(user_id, field)`**。
+- 两表均**无级联外键**；删除/清空记忆时由服务层在同一事务内连带清理 `memory_candidates`（见 §4.4），确保不再残留已删除字段的 `pending`/`accepted`/`rejected` 候选。
 
 ### 3.1 候选行字段（`CandidateRow`）
 
@@ -188,8 +191,8 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 ### 4.4 记忆直接编辑与删除
 
 - `update_memory(user_id, memory_id, value, *, now=None)`：先 `SELECT WHERE id=? AND user_id=?`（无 → `NotFoundError`），再 `validate_memory_value`（非法抛 `ValueError` 零写库）；若值未变化（`json.loads(row["value"]) == new_value`）→ **不改 `updated_at`**，直接返回原 `Memory`；值变化则 UPDATE `value, updated_at=now_iso`，**保留 `source_session_id`/`evidence`/`created_at`**。
-- `delete_memory(user_id, memory_id) -> bool`：硬删该用户行（不留内容原文）；成功返回 `True`，不存在/越权返回 `False`（router 转 404，不抛异常）。
-- `clear_memories(user_id) -> int`：删除该用户全部记忆并返回删除条数 int（重复清空返回 `0`）。
+- `delete_memory(user_id, memory_id) -> bool`：同一事务内先按 `id=? AND user_id=?` 读 `field`，硬删该用户行（不留内容原文），再删 `memory_candidates WHERE user_id=? AND field=?`（全状态、其他字段与其他用户候选不动）；成功返回 `True`，不存在/越权返回 `False`（router 转 404，不抛异常，且不改动任何候选）。
+- `clear_memories(user_id) -> int`：同一事务内先删本人全部 `long_term_memories` 得 `cleared`，再删 `memory_candidates WHERE user_id=?`（全状态）；返回 `cleared`（记忆删除条数 int，重复清空返回 `0`；返回记忆条数而非候选条数）。
 
 ### 4.5 输出实体精确键集合
 
@@ -204,7 +207,7 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | `Candidate.value` | object | 解码后的标量/列表值 |
 | `Candidate.value_text` | str | `format_value_text(field, value)`（非空可读） |
 | `Candidate.kind` | str | `"update"` 或 `"new"`（按 §4.1 公式） |
-| `Candidate.evidence` | str | 0–60 字证据片段 |
+| `Candidate.evidence` | str | 0–60 字证据片段；敏感词或 ≥11 位连续数字命中时为 `""` |
 | `Candidate.status` | str | `"pending"`/`"accepted"`/`"rejected"` |
 | `Candidate.created_at` | str | 候选首次生成 ISO 时间 |
 | `Candidate.decided_at` | str | 确认/拒绝 ISO 时间或 `""` |
@@ -219,7 +222,7 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | `Memory.value` | object | 解码后的值 |
 | `Memory.value_text` | str | `format_value_text(field, value)`（非空可读） |
 | `Memory.source_session_id` | str | 来源会话 id |
-| `Memory.evidence` | str | 0–60 字证据片段 |
+| `Memory.evidence` | str | 0–60 字证据片段；敏感词或 ≥11 位连续数字命中时为 `""` |
 | `Memory.created_at` | str | 首次确认 ISO 时间（更新不变） |
 | `Memory.updated_at` | str | 最近确认/变更 ISO 时间 |
 
@@ -235,10 +238,10 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 - 目标关键词 `key = value if field not in LIST_MEMORY_FIELDS else (value[0] if value else "")`（标量用值本身；列表用第一个元素）；若 `key` 为空串直接返回 `""`。
 - 按原顺序遍历 `messages or []`，只考虑 `m.get("role") == "user"` 且 `isinstance(m.get("content"), str)` 的消息（**绝不采信 assistant 或 system 消息**）。
-- 在 `content` 中找到 `key` 的位置 `pos = content.find(key)`；若 `pos >= 0`：起点 `start = max(0, pos - 10)`（匹配位置前 10 字起），返回片段 `content[start:start + max_len].strip()`（长度 ≤60 字，`max_len` 默认 60）。
-- 一条都没找到 → 返回 `""`（来源会话 id 与时间仍照常展示）。
-
-`evidence` 长度恒 ≤60 字符；`Candidate` 携带 `session_id`/`created_at`，`Memory` 携带 `source_session_id`/`created_at`/`updated_at` 供追溯。
+- 在 `content` 中找到 `key` 的位置 `pos = content.find(key)`；若 `pos >= 0`：起点 `start = max(0, pos - 10)`（匹配位置前 10 字起）；**若 `start` 落在某段连续数字内部**（`run.start() < start < run.end()`），将 `start` 向前扩展到该完整数字串开头 `run.start()`，避免仅截到半截数字；
+- 截取 `snippet = content[start:start + max_len].strip()`（长度 ≤60 字，`max_len` 默认 60）；
+- **证据片段敏感闸**：若 `is_sensitive(snippet)` 为 True **或**含连续 `LONG_DIGIT_RUN_LEN = 11` 位及以上数字（`_LONG_DIGIT_RUN_RE = re.compile(rf"\d{{{LONG_DIGIT_RUN_LEN},}}")`）→ 返回 `""`，不落库用户原话片段；否则返回 `snippet`。阈值取 11 位以避免误伤既有 10 位数字证据标记 `QWEASDZXC1234567890`；
+- 一条都没找到 → 返回 `""`（来源会话 id 与时间仍照常展示）。角色限定 `role=="user"`、消息顺序不变、长度恒 ≤60 字符；`Candidate` 携带 `session_id`/`created_at`，`Memory` 携带 `source_session_id`/`created_at`/`updated_at` 供追溯。
 
 ### 5.2 隐私与零副作用边界
 
@@ -269,12 +272,14 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | 方法 + 路径 | 请求 | 200 精确响应键集合 | 错误码 |
 |---|---|---|---|
 | `GET /api/memories` | 列本人长期记忆（不限流） | 200 `{"ok": true, "items": [Memory...]}`（`{"ok", "items"}` 2 键，`items` 按 `MEMORY_FIELDS` 顺序） | 401 |
-| `DELETE /api/memories` | 清空本人全部长期记忆（无需 body，冻结忽略 body 直接清空） | 200 `{"ok": true, "cleared": n}`（`{"ok", "cleared"}` 2 键，`n` int ≥0 为删除条数，重复清空 `0`） | 401 / 429 |
+| `DELETE /api/memories` | 清空本人全部长期记忆（无需 body，冻结忽略 body 直接清空）；同一事务连带清理本人全部状态候选 | 200 `{"ok": true, "cleared": n}`（`{"ok", "cleared"}` 2 键，`n` int ≥0 为记忆删除条数，重复清空 `0`） | 401 / 429 |
 | `GET /api/memories/candidates` | query `session_id` 可选（默认 `""`，不限流），列 `pending` 候选 | 200 `{"ok": true, "items": [Candidate...]}`（`{"ok", "items"}` 2 键） | 401 / 400（`session_id` 长度 >100 字） |
 | `POST /api/memories/candidates` | body `{"session_id": "<id>"}`，从会话提取/刷新候选 | 200 `{"ok": true, "items": [Candidate...]}`（该会话 `pending` 候选，`{"ok", "items"}` 2 键） | 401 / 429 / 400（非 JSON、非 dict、缺 `session_id`、非 str/空/>100 字）/ 404（会话不存在或越权，`detail`「会话不存在」） |
 | `POST /api/memories/candidates/{cid}` | body `{"action": "confirm"\|"reject", "value"?: <值>}` | 200 `{"ok": true, "candidate": Candidate, "memory": Memory或null}`（`{"ok", "candidate", "memory"}` 3 键） | 401 / 429 / 400（非法 JSON、非 dict、缺/非法 `action`、`value` 值域或敏感非法、显式 `value: null`）/ 404（候选不存在或越权，`detail`「记录不存在」） |
 | `PUT /api/memories/{mid}` | body `{"value": <新值>}` | 200 `{"ok": true, "memory": Memory}`（`{"ok", "memory"}` 2 键） | 401 / 429 / 400（非法 JSON、非 dict、缺 `"value"` 键、值域/敏感非法）/ 404（记忆不存在或越权，`detail`「记录不存在」） |
-| `DELETE /api/memories/{mid}` | 删除本人单条记忆 | 200 `{"ok": true, "deleted": 1}`（`{"ok", "deleted"}` 2 键，`deleted` 恒为 1） | 401 / 429 / 404（不存在或越权，`detail`「记录不存在」） |
+| `DELETE /api/memories/{mid}` | 删除本人单条记忆；同一事务连带清理该字段本人全部状态候选（其他字段不动） | 200 `{"ok": true, "deleted": 1}`（`{"ok", "deleted"}` 2 键，`deleted` 恒为 1） | 401 / 429 / 404（不存在或越权，`detail`「记录不存在」） |
+
+两个 DELETE 的候选连带清理在**服务层同一事务内完成**，HTTP 响应键集合与 OpenAPI baseline 均不变（不新增 path/operation/schema）。
 
 4 个 OpenAPI path key 及其方法分布：
 - `/api/memories`：`get` + `delete`
@@ -282,7 +287,7 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 - `/api/memories/candidates/{cid}`：`post`
 - `/api/memories/{mid}`：`put` + `delete`
 
-共 **7 个 HTTP 操作、6 个新 OpenAPI operation、4 个新 path key**。
+共 **7 个 HTTP 操作、7 个新 OpenAPI operation、4 个新 path key**；相对当前 main `origin/main` 为纯 additive **45→49 paths**（010 前 45 = P01 44 + PR #6 `/api/agents/test`）。
 
 ---
 
@@ -350,7 +355,7 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 ### 8.2 OpenAPI baseline 与离线测试约束
 
-- `tests/baseline/openapi-baseline.json` **仅新增 4 个 path key**（`/api/memories` get+delete、`/api/memories/candidates` get+post、`/api/memories/candidates/{cid}` post、`/api/memories/{mid}` put+delete，共 6 个 operation）；`removed_paths == []`，其余 **44** 个既有 path 与 `components` 与 `git show HEAD:tests/baseline/openapi-baseline.json` 完全相等。
+- `tests/baseline/openapi-baseline.json` 相对当前 main `origin/main` 纯 additive 新增 **4 个 path key / 7 个 HTTP 方法（7 operation）**（`/api/memories` get+delete、`/api/memories/candidates` get+post、`/api/memories/candidates/{cid}` post、`/api/memories/{mid}` put+delete），**45→49 paths**（010 前 45 = P01 44 + PR #6 `/api/agents/test`）；`removed_paths == []`，其余 **45** 个既有 path 与 `components` 与 `origin/main` 完全相等（P20 时点相对 PR #3 合并基线：其余 **44** 个既有 path 与 `components` 全等，`DEEP_COMPARE_PASS=True`）。
 - 默认测试 100% 离线：`tmp_db` 临时库 + TestClient + `dependency_overrides` 注入 `current_user_optional` 或真实签名 cookie，假数据会话经 `save_session` 存临时库；零真实网络、零真实 Key、零真实 LLM。测试前后 `data/wtt.db` 不存在（若本地已有开发库则前后字节 SHA256 完全一致并在证据中说明）。
 - 既有测试原样通过（不改任何既有测试断言）：原 OpenAPI 契约测试、前端契约测试、005 会话清单/纠正测试（`test_session_profile*.py` 或含 corrections 的测试文件）、007/008/009 全部测试。
 
@@ -361,7 +366,8 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 - **非枚举跳过、宁缺毋滥**：`pace`/`companions` 非枚举自由文本在提取阶段跳过不猜，仅接受枚举值；列表超长（单项 >60 字或 >30 项）与敏感值在写入时 400 拒绝。
 - **匿名 401 不落库**：所有接口 `require_user`，匿名访问一律 401，不做匿名内存态、不落 SQLite、不写 `events`；也不支持匿名转登录迁移。
 - **无跨用户共享**：每行均归属单一 `user_id`，SQL 全部强制 `WHERE user_id=?`，不存在全站共享记忆或跨用户读取；越权与不存在统一 404。
-- **证据最小化**：只保留 ≤60 字单片段 `evidence`（可空字符串），不存完整聊天记录、不存多条原话，不打印日志原文。
+- **证据最小化**：只保留 ≤60 字单片段 `evidence`（可空字符串），经敏感词与 ≥11 位连续数字守卫（命中置 `""`），不存完整聊天记录、不存多条原话，不打印日志原文。
+- **删除/清空连带清理候选**：删除单条记忆清理该字段本人全状态候选，清空记忆清理本人全状态候选；其他字段/其他用户候选不受影响；来源会话删除仍不自动同步清理（见下）。
 
 ### 8.4 兼容矩阵（验收必查）
 
@@ -372,4 +378,4 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | `me.py`（旅游回忆 `/api/me/memories` 等）与 `me.js` | **不改** | 文件 diff 空 |
 | 7 个入口文件名与 `assets/` | **不变** | `test_frontend_contract.py` 原样全绿 |
 | 既有 `events` 表 | **零写入** | 记忆操作前后 `events` 行数与内容不变 |
-| OpenAPI baseline | **仅 +4 新 path** | 深度比对 `len(added)==4`、removed=[]、其余 44 paths 与 components 全等 |
+| OpenAPI baseline | **仅 +4 新 path key / 7 operation（相对当前 main 45→49 paths）** | 深度比对 `len(added)==4`、`removed=[]`、其余 **45** 个既有 paths 与 components 与 `origin/main` 全等（P20 时点相对 PR #3 合并基线：其余 44 paths 与 components 全等、`DEEP_COMPARE_PASS=True`） |
