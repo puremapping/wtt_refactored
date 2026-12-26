@@ -1,5 +1,6 @@
 /* 长期记忆与偏好候选面板
  * 契约：specs/010-memory-candidates/data-model.md §7.1–§7.3、contracts K6
+ *       specs/010-memory-candidates/dispatches/AUTO-2-frontend.md（自动展示 + 自动提取开关）
  * 纯函数与 DOM 挂载分离：模块顶层不访问 document / fetch，Node import 零副作用。
  */
 
@@ -104,8 +105,7 @@ if (typeof document !== 'undefined') {
     const msgEl = document.getElementById('ltm-msg');
     const listEl = document.getElementById('ltm-list');
     const candEl = document.getElementById('ltm-candidates');
-    const sessionInput = document.getElementById('ltm-session-input');
-    const btnExtract = document.getElementById('ltm-btn-extract');
+    const autoToggle = document.getElementById('ltm-auto-extract');
     const btnRefresh = document.getElementById('ltm-btn-refresh');
 
     function setMsg(text) {
@@ -164,6 +164,16 @@ if (typeof document !== 'undefined') {
         : '<div class="ltm-empty dim">暂无待确认的偏好候选</div>';
     }
 
+    async function loadAutoExtract() {
+      if (!autoToggle) return;
+      try {
+        const data = await api('/api/memories/auto-extract');
+        autoToggle.checked = Boolean(data && data.enabled);
+      } catch (_) {
+        // 列表加载失败时由 refreshAll 统一提示，开关保持原状态
+      }
+    }
+
     async function refreshAll() {
       try {
         const [memData, candData] = await Promise.all([
@@ -180,40 +190,58 @@ if (typeof document !== 'undefined') {
       }
     }
 
+    function loadAll() {
+      refreshAll();
+      loadAutoExtract();
+    }
+
     const tabBtn = document.querySelector('.me-tab[data-pane="longterm"]');
     if (tabBtn) {
       tabBtn.addEventListener('click', () => {
-        refreshAll();
+        loadAll();
       });
     }
 
-    if (btnExtract) {
-      btnExtract.addEventListener('click', async () => {
-        const sessionId = sessionInput ? sessionInput.value.trim() : '';
-        if (!sessionId) {
-          setMsg('请先输入会话 ID');
-          return;
-        }
-        btnExtract.disabled = true;
+    if (autoToggle) {
+      autoToggle.addEventListener('change', async () => {
+        const enabled = Boolean(autoToggle.checked);
+        autoToggle.disabled = true;
         try {
-          const data = await api('/api/memories/candidates', {
+          const data = await api('/api/memories/auto-extract', {
             method: 'POST',
-            body: { session_id: sessionId },
+            body: { enabled },
           });
-          renderCandidates(data.items || []);
-          await refreshAll();
+          const actualEnabled = Boolean(data && data.enabled);
+          autoToggle.checked = actualEnabled;
+          setMsg(actualEnabled
+            ? '已开启：对话后自动整理候选，确认后才会成为长期记忆'
+            : (enabled
+              ? '自动提取未开启（可能受服务端总开关限制）'
+              : '已关闭对话后自动整理长期记忆候选'));
         } catch (err) {
-          handleError(err);
+          autoToggle.checked = !enabled;
+          if (err && err.status === 401) {
+            clearLists();
+            setMsg('请先登录');
+          } else {
+            setMsg('自动提取开关设置失败：' + ((err && (err.detail || err.message)) || '请求失败'));
+          }
         } finally {
-          btnExtract.disabled = false;
+          autoToggle.disabled = false;
         }
       });
     }
 
     if (btnRefresh) {
       btnRefresh.addEventListener('click', () => {
-        refreshAll();
+        loadAll();
       });
+    }
+
+    // 面板已可见时自动加载；隐藏时交给页签点击触发，避免未登录用户无谓请求
+    const meContent = document.getElementById('me-content');
+    if (!meContent || !meContent.classList || !meContent.classList.contains('hidden')) {
+      loadAll();
     }
 
     pane.addEventListener('click', async (e) => {

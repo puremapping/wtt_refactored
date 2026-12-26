@@ -13,19 +13,28 @@ router = APIRouter(prefix="/api/memories", tags=["memories"])
 _memory_limiter = SlidingWindowLimiter(
     int(getattr(config, "MEMORY_RATE_USER_PER_MIN", 60)), 60
 )
+# 开关写端点独立限流：同样受 MEMORY_RATE_USER_PER_MIN 约束，但不占用其他记忆业务配额。
+_auto_extract_setting_limiter = SlidingWindowLimiter(
+    int(getattr(config, "MEMORY_RATE_USER_PER_MIN", 60)), 60
+)
 
 
 def reset_memory_limiter():
     """按当前 config 阈值重置限流器并清空计数。"""
-    _memory_limiter.max_events = int(
-        getattr(config, "MEMORY_RATE_USER_PER_MIN", 60)
-    )
-    _memory_limiter._hits.clear()
+    for lim in (_memory_limiter, _auto_extract_setting_limiter):
+        lim.max_events = int(getattr(config, "MEMORY_RATE_USER_PER_MIN", 60))
+        lim._hits.clear()
 
 
 def _check_write_limit(user: dict) -> None:
     key = str(user["id"])
     if not _memory_limiter.allow(key):
+        raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试")
+
+
+def _check_auto_extract_setting_limit(user: dict) -> None:
+    key = str(user["id"])
+    if not _auto_extract_setting_limiter.allow(key):
         raise HTTPException(status_code=429, detail="请求太频繁，请稍后再试")
 
 
@@ -37,6 +46,24 @@ async def _read_json_object(request: Request) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
     return body
+
+
+@router.get("/auto-extract")
+async def get_auto_extract(user: dict = Depends(require_user)):
+    """读取当前用户对话后自动提取候选的有效开关状态。"""
+    return {"ok": True, "enabled": bool(svc.auto_extract_enabled(str(user["id"])))}
+
+
+@router.post("/auto-extract")
+async def set_auto_extract(request: Request, user: dict = Depends(require_user)):
+    """设置当前用户对话后自动提取候选的开关（只生成 pending 候选，不自动确认）。"""
+    _check_auto_extract_setting_limit(user)
+    body = await _read_json_object(request)
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled 必须是布尔值")
+    svc.set_auto_extract_enabled(str(user["id"]), enabled)
+    return {"ok": True, "enabled": bool(svc.auto_extract_enabled(str(user["id"])))}
 
 
 @router.get("")

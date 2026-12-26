@@ -1,8 +1,8 @@
 # 长期记忆候选与确认机制设计规范（Long-Term Memory Candidate Confirmation Standard）
 
-**状态**：规范已冻结（对齐 `specs/010-memory-candidates/contracts/memory-contracts.md` 契约 K1–K7、`data-model.md` §1–§8、`research.md` R1–R6 与决策 `D-014`） | **日期**：2026-12-26
+**状态**：PR #5 规范已冻结；**方案甲增量（AUTO-1 对话后自动提取 + 用户开关、AUTO-2 纯查看/编辑面板、AUTO-3 显式意图捕获）已同步**（对齐 `specs/010-memory-candidates/contracts/memory-contracts.md` 契约 K1–K7、`data-model.md` §1–§8，分支 `feat/010-auto-extract`） | **日期**：2026-12-26
 
-本文面向**长期记忆服务实现者、路由维护者、数据库维护者与前端维护者**，定义 010「长期记忆候选与确认机制」的 4 个稳定偏好字段与有界值域、35 个敏感词与双闸保护、候选表 9 列 / 记忆表 8 列（Memory 接口输出 9 键）DDL、候选三态状态机与幂等规则、来源证据片段截取、7 个 HTTP 操作（4 个 OpenAPI path key）与写限流、前端 6 个纯函数与 `web/me.html` 挂载契约（只维护 `web/` 一套，回落目录已回退/删除）、离线/OpenAPI 基线与兼容边界。字段级约束权威定义为 `data-model.md`，契约权威为 `contracts/memory-contracts.md`；本文与二者冲突时以二者为准。
+本文面向**长期记忆服务实现者、路由维护者、数据库维护者与前端维护者**，定义 010「长期记忆候选与确认机制」的 4 个稳定偏好字段与有界值域、35 个敏感词与三闸保护、候选表 9 列 / 记忆表 8 列（Memory 接口输出 9 键）与自动提取用户开关表（2 列，动态建表）DDL、候选三态状态机与幂等规则、来源证据片段截取、**9 个 HTTP 操作（`/api/memories*` 共 5 个 OpenAPI path key）**与隔离写限流、对话后自动提取钩子与纯本地显式意图捕获、前端 6 个纯函数与 `web/me.html` 纯查看/编辑面板契约（只维护 `web/` 一套，`app/templates/me.html` 与 `app/static/` 零改动）、离线/OpenAPI 基线与兼容边界。字段级约束权威定义为 `data-model.md`，契约权威为 `contracts/memory-contracts.md`；本文与二者冲突时以二者为准。
 
 ---
 
@@ -128,6 +128,20 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 - 记忆表 `long_term_memories` 物理列 8 列（契约文字口径称 9 列）：`id`、`user_id`、`field`、`value`、`source_session_id`、`evidence`、`created_at`、`updated_at`；唯一约束 **`UNIQUE(user_id, field)`**。
 - 两表均**无级联外键**；删除/清空记忆时由服务层在同一事务内连带清理 `memory_candidates`（见 §4.4），确保不再残留已删除字段的 `pending`/`accepted`/`rejected` 候选。
 
+### 3.0 自动提取用户开关表（方案甲 AUTO-1，服务层动态建表）
+
+`memory_auto_extract` **不写入 `app/core/db.py` 的 `SCHEMA`**，而是定义在 `app/services/long_term_memory.py` 的 `_AUTO_EXTRACT_DDL`，由 `_ensure_auto_extract_table(conn)` 执行 `conn.execute(_AUTO_EXTRACT_DDL)` 幂等创建（`auto_extract_enabled` / `set_auto_extract_enabled` 读写前调用）：
+
+```sql
+CREATE TABLE IF NOT EXISTS memory_auto_extract (
+    user_id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL
+);
+```
+
+- `user_id`：登录用户 ID 主键，所有 SQL 按 `user_id=?` 归属过滤；`enabled`：整数 `1`/`0`。
+- 无记录时用户级默认 True（是否真正自动提取还取决于 config 总开关，见 §4.6）；匿名零触发时该表不会被创建（测试断言匿名对话后表不存在）。
+
 ### 3.1 候选行字段（`CandidateRow`）
 
 | 表列 | 类型 / 约束 | 说明 |
@@ -228,6 +242,34 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 服务模块自定义异常 `class NotFoundError(Exception): pass`；参数/值域非法抛内置 `ValueError`。
 
+### 4.6 用户自动提取开关服务函数（AUTO-1）
+
+- `auto_extract_enabled(user_id) -> bool`：返回**有效开关**——先检查 `getattr(config, "MEMORY_AUTO_EXTRACT_ENABLED", True)`，False 直接返回 `False`（不建表、不查表）；`user_id` 转 str 去空白后为空 → `False`；否则动态确保 `memory_auto_extract` 表存在并查 `enabled`，无记录返回 `True`，有记录返回 `bool(row["enabled"])`。
+- `set_auto_extract_enabled(user_id, enabled) -> bool`：`user_id` 去空白为空 → `ValueError("用户身份不合法")`；否则以 `flag = 1 if enabled else 0` 执行幂等 UPSERT（`INSERT INTO memory_auto_extract (user_id, enabled) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled`），返回 `bool(flag)`。重复设置同值只保留一行（幂等）。
+- 配置项（`app/core/config.py`，env 可覆盖）：
+  - `MEMORY_AUTO_EXTRACT_ENABLED`（默认 `True`；env 值 strip 小写后属于 `("0", "false", "no", "off")` 则 False）：全局总开关。
+  - `MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN`（默认 `10`，int）：对话后自动提取每用户每分钟配额（供 `app/routers/chat.py` 独立 `_auto_extract_limiter` 使用）。
+
+### 4.7 显式记忆意图捕获 `refresh_explicit_memory_intents`（方案甲 AUTO-3）
+
+签名：`refresh_explicit_memory_intents(user: dict, session_id: str, *, now=None) -> list[dict]`。纯本地确定性正则/字符串规则，**零额外 LLM**；只产 `pending` 候选，不自动确认、不改 `long_term_memories`、不回写 `sessions.profile`、不写 `events`。
+
+1. **校验与消息范围**：`user` 非 dict 或缺 `id`、`session_id` 非 str/空白/超长（>100）→ `ValueError`；经 `load_session_for_actor` 加载会话，不存在/越权 → `NotFoundError("会话不存在")`；只扫描 `role=="user"` 且 `content` 为 str 的消息。
+2. **触发词与归类**（精确正则见 `data-model.md` §5.1）：
+   - 「记住」触发 `_REMEMBER_TRIGGER_RE = r"(你记住|记住我|记住|别忘了|别忘)"`：优先取触发词后的非空非纯语气词文本，否则取触发词之前的子句（支持「你记住，我不喜欢排队」与「我喜欢古建筑，你记住」两种语序）。
+     - `body` 命中否定信号 `[不别少]` 或否定前缀 → **优先归 `avoid`**（「不/别/少」优先于喜欢/爱；仅命中单字信号时去掉其后紧接的 `喜欢|爱` 再取目标）。
+     - 否则命中 `_POS_LIKE_WORD_RE`（`喜欢|超爱|最爱|偏好|爱`）：若 `body` 含 `紧凑|适中|松散` → `pace` 取该枚举词；否则喜欢词后目标清洗归 `interests`。
+     - 无否定也无喜欢词 → 不猜字段、不生成候选。
+   - 非「记住」句否定前缀 `_NEG_PREFIX_RE`（`别再给我(安排|推荐|去)?`、`别给我(安排|推荐)?`、`别再(安排|推荐)`、`不喜欢`、`最讨厌`、`讨厌`、`受不了`、`千万不要`、`不要`、`别安排`、`别推荐`、`别去`、`不爱吃`、`不爱`、`不吃`、`不去`）→ 触发词后目标归 `avoid`。
+   - 非「记住」句正向前缀 `_POS_PREFIX_RE`（`我特别喜欢|我非常喜欢|我很喜欢|我超爱|我喜欢`）→ 文本含 `紧凑|适中|松散` 归 `pace`，否则触发词后目标归 `interests`。
+   - 「我想去 X」等纯行程意图**不触发**显式规则（若画像层本身抽取了字段，仍由原 `refresh_candidates` 处理）。
+3. **清洗与校验闸**：
+   - `_clean_explicit_target`：按首个子句分隔 `[，,。！!？?；;\n]` 截断（按单目标短语处理，顿号/连接词多目标不自动拆分），循环去尾部语气词/标点 `[了啦吧啊呀呢哦，。、！？!?,.\s]+$`，去开头 `我的`（长度 >2），再过 `clean_field_value` 去占位。
+   - `_valid_explicit_item`：非空 str 且 `len ≤ 60`，不命中 `is_sensitive` 与 ≥11 位连续数字（`_LONG_DIGIT_RUN_RE`），`clean_field_value` 非空，且通过 `validate_memory_value("avoid", [item])`；`pace` 另经 `validate_memory_value("pace", val)` 强制 ∈ `("紧凑","适中","松散")`（`pace="慢"` 等非标准枚举跳过）。
+   - `_explicit_evidence`：用户原话 strip 后截 `[:60]`；空/敏感/含 ≥11 位连续数字 → `""`。
+4. **会话内汇总与已生效记忆保序并集**：列表字段（`interests`/`avoid`）跨消息去重保序累积新项、`evidence` 取该字段首个非空证据；`pace` 取会话内最后一次明确表述。写候选前读 `(user_id, field)` 的 `long_term_memories`：列表字段将旧记忆列表与新项做**保序并集**（旧项在前、新项去重追加）后整体过 `validate_memory_value`（含敏感/长数字复查），合并结果 == 已生效值则跳过；候选与已有记忆不同 → `kind="update"`，确认后才把并集写入记忆表，旧偏好不被覆盖丢失。
+5. **upsert 规则**：与 `refresh_candidates` 一致（`UNIQUE(user_id, session_id, field)`）：无行 INSERT `pending`；`rejected` 且 `value` JSON 相同 → 跳过不复活（`status`/`decided_at` 不变）；其余 UPDATE `value`/`evidence`，非 `pending` 重置 `status='pending', decided_at=''`，保留首次 `created_at`；返回 `_list_candidates_conn(conn, user_id, sid)`。
+
 ---
 
 ## 5. 来源追溯 `find_evidence_snippet` 与隐私边界（K5）
@@ -245,9 +287,9 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 ### 5.2 隐私与零副作用边界
 
-- 记忆与候选操作**不写 `events` 表**、**不把记忆值或证据原文打印到日志**、**不回写 `sessions.profile`**、不改 `users`/`evidence_records`/`source_feedback`/`cities`/`attractions`。
-- 对 `sessions` 只通过 `load_session_for_actor` 只读加载（005 语义不变）。
-- **零 LLM 调用**：`app/services/long_term_memory.py` 与 `app/routers/memories.py` 不 import LLM 客户端、不调用 `chat`/`json_chat`。
+- 记忆、候选与自动提取开关操作（含对话后钩子与显式意图捕获）**不额外写 `events` 表**（测试断言除对话自身的 `message_sent`/`session_start` 外无新增事件）、**不把记忆值或证据原文打印到日志**、**记忆逻辑不回写 `sessions.profile`**、不改 `users`/`evidence_records`/`source_feedback`/`cities`/`attractions`；服务仅操作 `memory_candidates`、`long_term_memories`、`memory_auto_extract` 三张表。
+- 对 `sessions` 只通过 `load_session_for_actor` 只读加载（005 语义不变；对话主流程自身的会话保存不受记忆钩子改变）。
+- **零 LLM / 零额外 LLM 调用**：`app/services/long_term_memory.py` 与 `app/routers/memories.py` 不 import LLM 客户端、不调用 `chat`/`json_chat`；显式意图捕获为纯本地正则/清洗规则，`chat.py` 后置自动提取钩子只调用本地服务函数，相对对话主流程**零额外 LLM 调用**。
 
 ---
 
@@ -257,17 +299,20 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 ### 6.1 通用规则与执行顺序
 
-1. 所有 **7 个操作**都声明 `user: dict = Depends(require_user)`：未登录 FastAPI `require_user` 先抛 **401** `{"detail":"请先登录"}`。身份只取 `user["id"]`；body/query 中任何 `user_id` 字段**一律忽略**，所有 SQL 强制 `user_id=?`。
-2. **写限流（仅 5 个写操作）**：模块级 `_memory_limiter = SlidingWindowLimiter(config.MEMORY_RATE_USER_PER_MIN, 60)` 与 `reset_memory_limiter()`（同步当前 config 值并清 `_hits`）。5 个写操作（`POST /api/memories/candidates`、`POST /api/memories/candidates/{cid}`、`PUT /api/memories/{mid}`、`DELETE /api/memories`、`DELETE /api/memories/{mid}`）在 `require_user` 之后**第一件事**检查 `allow(user["id"])`，超限返回 **429** `{"detail":"请求太频繁，请稍后再试"}`（零写库）；阈值由 env `MEMORY_RATE_USER_PER_MIN`（默认 **60**/分，`Config.MEMORY_RATE_USER_PER_MIN`）控制。2 个 GET 读操作不限流。
-   - 整体执行顺序：**401（未登录）→ 429（写限流，仅 5 个写操作）→ 400（body/query 解析或参数/值域/敏感非法）→ 404（资源/会话不存在或越权）→ 200**。在 `POST /api/memories/candidates/{cid}` 中先校验 JSON/body 与 `action` 再查归属；具体 404 在服务层抛出后映射，凡归属不符与不存在统一模糊文案防探测。
+1. 所有 **9 个操作**（原 7 个 + 方案甲自动提取开关 GET/POST 2 个）都声明 `user: dict = Depends(require_user)`：未登录 FastAPI `require_user` 先抛 **401** `{"detail":"请先登录"}`。身份只取 `user["id"]`；body/query 中任何 `user_id` 字段**一律忽略**，所有 SQL 强制 `user_id=?`。
+2. **写限流与隔离**：
+   - 主写限流 `_memory_limiter = SlidingWindowLimiter(config.MEMORY_RATE_USER_PER_MIN, 60)` 仅作用于原 **5 个写操作**（`POST /api/memories/candidates`、`POST /api/memories/candidates/{cid}`、`PUT /api/memories/{mid}`、`DELETE /api/memories`、`DELETE /api/memories/{mid}`），阈值 `MEMORY_RATE_USER_PER_MIN`（默认 **60**/分）。
+   - 方案甲 `POST /api/memories/auto-extract` 使用**独立限流器** `_auto_extract_setting_limiter`（阈值同样取 `MEMORY_RATE_USER_PER_MIN`），计数与 `_memory_limiter` 完全隔离，互不占配额。
+   - 上述写端点均在 `require_user` 之后、body 解析之前检查 `allow(str(user["id"]))`，超限返回 **429** `{"detail":"请求太频繁，请稍后再试"}`（零写库）。`reset_memory_limiter()` 同步两个限流器的 `max_events` 为当前 config 值并清空两者 `_hits`。**3 个 GET 读操作**不限流。
+   - 整体执行顺序：**401（未登录）→ 429（对应写限流）→ 400（body/query 解析或参数/值域/敏感非法）→ 404（资源/会话不存在或越权）→ 200**。在 `POST /api/memories/candidates/{cid}` 中先校验 JSON/body 与 `action` 再查归属；具体 404 在服务层抛出后映射，凡归属不符与不存在统一模糊文案防探测。
 3. **body 手动解析**：所有 POST/PUT 用 `request: Request` 手动 `await request.json()`，不用 Pydantic Body 模型：
    - 非 JSON 解析失败 → **400** `{"detail":"请求体不是合法 JSON"}`；
    - `not isinstance(body, dict)` → **400** `{"detail":"请求体必须是 JSON 对象"}`；
    - 因此参数错误统一返回 **400** 而非 422，且不向 OpenAPI `components` 注入任何 requestBody schema。
 4. **404 文案统一模糊防探测**：候选/记忆 id 不存在或越权统一 `404 {"detail":"记录不存在"}`；会话不存在或越权统一 `404 {"detail":"会话不存在"}`（`detail` 不含堆栈）。`ValueError` 映射为 `400 {"detail": str(e)}`。
-5. **路由注册顺序**：在 `memories.py` 中先定义 `/candidates` 与 `/candidates/{cid}`，再定义 `/{mid}` 的 PUT/DELETE。
+5. **路由注册顺序**：在 `memories.py` 中最先定义 `/auto-extract`（GET/POST），再定义 `/candidates` 与 `/candidates/{cid}`，最后定义 `/{mid}` 的 PUT/DELETE。
 
-### 6.2 7 个操作（4 个 OpenAPI path key）精确契约
+### 6.2 9 个操作（`/api/memories*` 共 5 个 OpenAPI path key）精确契约
 
 | 方法 + 路径 | 请求 | 200 精确响应键集合 | 错误码 |
 |---|---|---|---|
@@ -278,16 +323,28 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | `POST /api/memories/candidates/{cid}` | body `{"action": "confirm"\|"reject", "value"?: <值>}` | 200 `{"ok": true, "candidate": Candidate, "memory": Memory或null}`（`{"ok", "candidate", "memory"}` 3 键） | 401 / 429 / 400（非法 JSON、非 dict、缺/非法 `action`、`value` 值域或敏感非法、显式 `value: null`）/ 404（候选不存在或越权，`detail`「记录不存在」） |
 | `PUT /api/memories/{mid}` | body `{"value": <新值>}` | 200 `{"ok": true, "memory": Memory}`（`{"ok", "memory"}` 2 键） | 401 / 429 / 400（非法 JSON、非 dict、缺 `"value"` 键、值域/敏感非法）/ 404（记忆不存在或越权，`detail`「记录不存在」） |
 | `DELETE /api/memories/{mid}` | 删除本人单条记忆；同一事务连带清理该字段本人全部状态候选（其他字段不动） | 200 `{"ok": true, "deleted": 1}`（`{"ok", "deleted"}` 2 键，`deleted` 恒为 1） | 401 / 429 / 404（不存在或越权，`detail`「记录不存在」） |
+| `GET /api/memories/auto-extract` | 读取本人自动提取**有效**开关（总开关 AND 用户开关，不限流） | 200 `{"ok": true, "enabled": bool}`（`{"ok", "enabled"}` 2 键） | 401 |
+| `POST /api/memories/auto-extract` | body `{"enabled": true|false}` 幂等写用户开关（独立 `_auto_extract_setting_limiter` 限流）；返回有效开关（若总开关关闭则响应 `enabled` 仍为 False） | 200 `{"ok": true, "enabled": bool}`（`{"ok", "enabled"}` 2 键） | 401 / 429 / 400（非法 JSON、非 dict、缺 `enabled`、`enabled` 非 bool 如 `1`/`"false"`/`null`） |
 
-两个 DELETE 的候选连带清理在**服务层同一事务内完成**，HTTP 响应键集合与 OpenAPI baseline 均不变（不新增 path/operation/schema）。
+两个 DELETE 的候选连带清理在**服务层同一事务内完成**，其 HTTP 响应键集合不变；`POST /api/memories/auto-extract` 同样用 `Request` 手动解析 JSON，不注入新 `components` schema。
 
-4 个 OpenAPI path key 及其方法分布：
+`/api/memories*` 共 **5 个 OpenAPI path key / 9 个 HTTP operation**：
 - `/api/memories`：`get` + `delete`
+- `/api/memories/auto-extract`：`get` + `post`（方案甲唯一新增 path key）
 - `/api/memories/candidates`：`get` + `post`
 - `/api/memories/candidates/{cid}`：`post`
 - `/api/memories/{mid}`：`put` + `delete`
 
-共 **7 个 HTTP 操作、7 个新 OpenAPI operation、4 个新 path key**；相对当前 main `origin/main` 为纯 additive **45→49 paths**（010 前 45 = P01 44 + PR #6 `/api/agents/test`）。
+**相对当前含 PR #5 的 `origin/main`（`8bbb9b4`，49 paths）**：纯 additive 新增 **1 个 path key / 2 个 operation**（`/api/memories/auto-extract` get+post），**49→50 paths**，baseline 文件 numstat 为 **`+80 / -0`**；其余 **49** 个既有 path 与 `components` 全等。历史口径：PR #5 合入前相对未含 010 的 main（45 paths = P01 44 + PR #6 `/api/agents/test`）新增 4 path key / 7 operation 达 49 paths（numstat `+311 / -0`）。
+
+### 6.3 对话后自动提取钩子（方案甲，`app/routers/chat.py`）
+
+1. **挂载点**：`POST /api/chat` 主流程产出 `result` 后、`return result` 前；`if uid:` 守卫保证匿名用户（`uid` 空）零触发、零库写。
+2. **三道放行闸（短路求值）**：`config.MEMORY_AUTO_EXTRACT_ENABLED`（总开关，默认 True）→ `memory_svc.auto_extract_enabled(uid)`（用户开关）→ `_auto_extract_limiter.allow(str(uid))`。
+   - `_auto_extract_limiter = SlidingWindowLimiter(config.MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN, 60)`（默认 **10**/分/用户），与对话限流（`_user_limiter`/`_anon_limiter`）、记忆写限流（`_memory_limiter`）及开关端点限流完全独立。
+   - `reset_memory_auto_extract_limiter()` 将 `_auto_extract_limiter.max_events` 同步为当前 `config.MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN` 并清空 `_hits`。
+3. **执行与异常隔离**：外层包 `try: ... except Exception: pass`，闸全过后依次调用 `memory_svc.refresh_candidates({"id": uid}, sid)` 和 `memory_svc.refresh_explicit_memory_intents({"id": uid}, sid)`（同一 `try` 块内，若前者抛异常本次直接跳过后者）。超限或任何异常都不影响对话 **200**。
+4. **不变量**：只写 `pending` 候选，绝不自动确认、不改 `long_term_memories`、不回写 `sessions.profile`、不写 `events`（除对话自身原有事件外）、不打印原文日志、零额外 LLM；`/api/chat` 响应恒为既有 **9 字段**（`session_id, reply, profile, summary, turn, ready, tool_calls, logged_in, delegated_to`），OpenAPI `/api/chat` 与 `components` 不变。
 
 ---
 
@@ -310,27 +367,20 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 ### 7.2 `web/me.html` 固定节点 ID 与资源顺序（只维护 web/）
 
-只维护 `web/` Vite 版一套：`web/me.html` 做 4 处 additive 改动（其余行不动）；回落目录 `app/templates/me.html` 已回退到基线版本（移除 `pane-longterm`、6 个 `ltm-*` 节点与 `/static/memory-panel.*` 引用），不再维护第二套 Jinja 模板挂载。
+只维护 `web/` Vite 版一套：`web/me.html` 在 PR #5 的 `pane-longterm` 基础上做方案甲节点替换；`app/templates/me.html` 已回退到基线版本（无 `pane-longterm`），**`app/templates/me.html` 与 `app/static/` 相对 `origin/main` 均零改动**，不再维护第二套 Jinja/IIFE 实现。
 
-1. `<head>` 中 `me.css` link 后新增样式引用：`<link rel="stylesheet" href="/src/memory-panel.css">`
-2. `.me-tabs` 中 `settings` 按钮后新增（无 `active` class）：
-   `<button class="me-tab" data-pane="longterm">长期记忆</button>`
-3. `pane-settings` 的 `</section>` 后、外层 `me-content` `</div>` 前插入 `<section id="pane-longterm" class="pane hidden">`（class 恰含 `pane hidden`），包含以下**固定节点 ID**（契约必查 6 个 + 区块与刷新 2 个）：
-   - `id="pane-longterm"`：长期记忆面板 `<section class="pane hidden">` 根节点
-   - `id="ltm-session-input"`：会话 ID 输入框（`maxlength="100"`，label `for="ltm-session-input"`）
-   - `id="ltm-btn-extract"`：「从会话提取偏好候选」按钮
-   - `id="ltm-btn-refresh"`：「刷新」按钮
-   - `id="ltm-msg"`：状态/错误提示容器（`<div id="ltm-msg" class="dim"></div>`）
-   - `id="ltm-candidates"`：待确认偏好候选列表容器（`<div id="ltm-candidates"></div>`）
-   - `id="ltm-list"`：已记住的长期记忆列表容器（`<div id="ltm-list"></div>`）
-   - `id="ltm-btn-clear-all"`：「清空全部长期记忆」按钮
-4. 末尾 `me.js` script 标签**之后**新增一行（script 顺序：`me.js` 在前、`memory-panel.js` 在后，保证 `me.js` 通用 `.me-tab` 切换先绑定）：
-   `<script type="module" src="/src/memory-panel.js"></script>`（放在 `<script type="module" src="/src/me.js"></script>` 后）
+1. `<head>` 中 `me.css` link 后保留样式引用：`<link rel="stylesheet" href="/src/memory-panel.css">`；`.me-tabs` 中保留 `<button class="me-tab" data-pane="longterm">长期记忆</button>`（无 `active` class）。
+2. `<section id="pane-longterm" class="pane hidden">` 内固定节点（方案甲）：
+   - **保留**：`id="ltm-btn-refresh"`（「刷新」按钮）、`id="ltm-msg"`（提示容器 `<div id="ltm-msg" class="dim"></div>`）、`id="ltm-candidates"`（待确认候选容器）、`id="ltm-list"`（已记住的长期记忆列表容器）、`id="ltm-btn-clear-all"`（清空全部按钮），以及根节点 `id="pane-longterm"`（class 含 `pane hidden`）。
+   - **删除**：`id="ltm-session-input"` 与 `id="ltm-btn-extract"`（连同手填会话 ID 的 label 一并移除），面板不再提供手动按会话提取入口。
+   - **新增**：自动提取开关 checkbox `id="ltm-auto-extract"`（`<input id="ltm-auto-extract" type="checkbox">`），外层 `<label class="ltm-auto-toggle" for="ltm-auto-extract">` 内 `<span>对话后自动整理长期记忆候选</span>`；提示文案「对话后自动整理候选，确认后才会成为长期记忆」（`<p class="dim ltm-auto-hint">对话后自动整理候选，确认后才会成为长期记忆。</p>`，卡片顶部说明段亦含此提示语）。
+3. 末尾 `me.js` script 标签**之后**保留 `<script type="module" src="/src/memory-panel.js"></script>`（放在 `<script type="module" src="/src/me.js"></script>` 后，保证通用 `.me-tab` 切换先绑定）。
 
-### 7.3 面板交互行为
+### 7.3 面板交互行为（方案甲：纯查看/编辑/确认 + 自动提取开关）
 
-- 点击 `.me-tab[data-pane="longterm"]` 时加载并渲染列表（`GET /api/memories` 与 `GET /api/memories/candidates`），401 显示「请先登录」。
-- 点「从会话提取偏好候选」：读 `#ltm-session-input` 值，若为空只在 `#ltm-msg` 提示「请先输入会话 ID」且**不发请求、不调用其他历史接口**；非空则 `POST /api/memories/candidates` body `{session_id}`，401/404/400 显示服务端 `detail` 到 `#ltm-msg`。
+- 点击 `.me-tab[data-pane="longterm"]` 时调用 `loadAll()`：同时发起 `GET /api/memories`、`GET /api/memories/candidates`（`refreshAll` 内 `Promise.all`）与 `GET /api/memories/auto-extract`（`loadAutoExtract`）；开关请求成功将 checkbox `checked` 同步为响应 `enabled`（失败静默保持当前勾选态，列表请求失败由 `refreshAll` 统一提示，401 清空列表并显示「请先登录」）。点 `#ltm-btn-refresh` 同样调 `loadAll()`；若面板初始化时已可见（`#me-content` 非 `hidden`）也自动调 `loadAll()`。
+- 开关 `#ltm-auto-extract` `change`：取 `enabled = Boolean(autoToggle.checked)`，先 `disabled = true`，发 `POST /api/memories/auto-extract` body `{enabled}`；成功用响应 `data.enabled` 更新勾选态并显示开启/关闭提示；**失败回滚** `autoToggle.checked = !enabled` 并提示（401 清空列表显示「请先登录」，其他错误显示「自动提取开关设置失败：…」）；`finally` 恢复可点。
+- 面板定位：**纯查看/确认/编辑候选与记忆 + 自动提取开关**，候选由对话后自动提取或显式意图自动生成（也可由既有 `POST /api/memories/candidates` 接口在其他调用方触发，面板不再提供入口）。
 - 候选「记住」（`data-cand-act="confirm"`）：行内 `<input class="ltm-edit-input">` 编辑文本经 `parseMemoryInputValue` 解析后，调 `POST /api/memories/candidates/{cid}` body `{action:"confirm", value: parsed}`（界面说明列表用逗号分隔）；用户不改文本直接确认则不带 `value` 发 `{action:"confirm"}`。「不用了」（`data-cand-act="reject"`）发 `{action:"reject"}`。
 - 记忆「编辑」（`data-mem-edit`）：读该行旁输入框经 `parseMemoryInputValue` → `PUT /api/memories/{mid}` body `{value: parsed}`；「删除」（`data-mem-del`）→ `DELETE /api/memories/{mid}`；「清空全部」→ `DELETE /api/memories`。每次操作成功后重新拉 `GET /api/memories` 与 `GET /api/memories/candidates` 刷新。
 - 事件委托挂在 `#pane-longterm` 容器上，只绑定一次。
@@ -349,19 +399,22 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 
 | 配置常量（env） | 默认值 | 类型 | 说明 |
 |---|---|---|---|
-| `Config.MEMORY_RATE_USER_PER_MIN`（`MEMORY_RATE_USER_PER_MIN`） | `60` | int | 长期记忆写接口每登录用户每分钟请求上限（超限 429 零写库） |
+| `Config.MEMORY_RATE_USER_PER_MIN`（`MEMORY_RATE_USER_PER_MIN`） | `60` | int | 长期记忆主写接口每登录用户每分钟请求上限（超限 429 零写库）；`POST /api/memories/auto-extract` 独立限流器复用该阈值 |
+| `Config.MEMORY_AUTO_EXTRACT_ENABLED`（`MEMORY_AUTO_EXTRACT_ENABLED`） | `True` | bool | 对话后自动提取总开关（env `0`/`false`/`no`/`off` 大小写不敏感为 False）；关闭时所有用户有效开关为 False 且不自动提取 |
+| `Config.MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN`（`MEMORY_AUTO_EXTRACT_RATE_USER_PER_MIN`） | `10` | int | 对话后自动提取独立 `_auto_extract_limiter` 每用户每分钟放行上限（超限仅不提取，对话仍 200） |
 
-`.env.example` 末尾附 `# ---- 长期记忆候选确认（010）----` 注释段与示例 `MEMORY_RATE_USER_PER_MIN=60`（示例不含任何真实 Key）。
+`.env.example` 在 PR #5 已附 `# ---- 长期记忆候选确认（010）----` 与示例 `MEMORY_RATE_USER_PER_MIN=60`；方案甲新增的两项配置在 `app/core/config.py` 自带默认值并支持 env 覆盖，本次未改 `.env.example`。
 
 ### 8.2 OpenAPI baseline 与离线测试约束
 
-- `tests/baseline/openapi-baseline.json` 相对当前 main `origin/main` 纯 additive 新增 **4 个 path key / 7 个 HTTP 方法（7 operation）**（`/api/memories` get+delete、`/api/memories/candidates` get+post、`/api/memories/candidates/{cid}` post、`/api/memories/{mid}` put+delete），**45→49 paths**（010 前 45 = P01 44 + PR #6 `/api/agents/test`）；`removed_paths == []`，其余 **45** 个既有 path 与 `components` 与 `origin/main` 完全相等（P20 时点相对 PR #3 合并基线：其余 **44** 个既有 path 与 `components` 全等，`DEEP_COMPARE_PASS=True`）。
+- **方案甲本分支 `tests/baseline/openapi-baseline.json` 相对当前 `origin/main`（`8bbb9b4`，含 PR #5，49 paths）**：纯 additive 新增 **1 个 path key `/api/memories/auto-extract`（get+post 共 2 个 operation）**，numstat **`+80 / -0`**，**49→50 paths**；`removed_paths == []`，其余 **49** 个既有 path（含 `/api/chat`）与 `components` 与 `origin/main` 完全相等，`/api/memories*` 合计 **5 path key / 9 operation**（只读深度比对实测 `DEEP_COMPARE_PASS=True`）。PR #5 时点历史口径为相对未含 010 的 main（45 paths）+4 path / 7 operation（45→49，numstat `+311 / -0`；P20 时点相对 PR #3 基线其余 44 path 全等）。
 - 默认测试 100% 离线：`tmp_db` 临时库 + TestClient + `dependency_overrides` 注入 `current_user_optional` 或真实签名 cookie，假数据会话经 `save_session` 存临时库；零真实网络、零真实 Key、零真实 LLM。测试前后 `data/wtt.db` 不存在（若本地已有开发库则前后字节 SHA256 完全一致并在证据中说明）。
 - 既有测试原样通过（不改任何既有测试断言）：原 OpenAPI 契约测试、前端契约测试、005 会话清单/纠正测试（`test_session_profile*.py` 或含 corrections 的测试文件）、007/008/009 全部测试。
 
 ### 8.3 非目标与已知边界
 
-- **不自动注入**：长期记忆确认后**不自动注入对话 prompt、推荐排序、行程生成或 `/api/chat`**；本期只提供显式的「查看/确认/编辑/删除记忆」能力，后续接入对话须单独立项评估（保护 `/api/chat` 9 字段与两次模型调用不变量）。
+- **不自动注入、绝不自动确认**：长期记忆确认后**不自动注入对话 prompt、推荐排序、行程生成或 `/api/chat`**；方案甲的对话后自动提取与显式意图捕获**只生成 `pending` 候选**，仍须用户在纯查看/编辑面板确认（或手动编辑后确认）才写入长期记忆，后续接入读取须单独立项评估（保护 `/api/chat` 9 字段不变量）。
+- **显式意图规则边界**：按单目标短语提取，顿号/连接词连接的多目标暂不自动拆分（顿号整体保留在单条短语内）；非标准枚举如 `pace="慢"` 仍保守跳过；「记住…」无法判定极性/字段时不猜不生成。
 - **不回写会话画像**：确认长期记忆绝不回写 `sessions.profile`，不改 005 会话画像语义；当前会话已抽取的画像与长期记忆互不覆盖。
 - **非枚举跳过、宁缺毋滥**：`pace`/`companions` 非枚举自由文本在提取阶段跳过不猜，仅接受枚举值；列表超长（单项 >60 字或 >30 项）与敏感值在写入时 400 拒绝。
 - **匿名 401 不落库**：所有接口 `require_user`，匿名访问一律 401，不做匿名内存态、不落 SQLite、不写 `events`；也不支持匿名转登录迁移。
@@ -374,8 +427,9 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
 | 项目 | 是否允许变化 | 验收方式 |
 |---|---|---|
 | `sessions.profile` / 005 `load_session_for_actor` | **只读、不改语义** | 005 测试原样全绿；记忆操作前后 `sessions` 表行数与 `profile` 文本不变 |
-| `/api/chat` 9 字段与两次模型调用 | **不变** | `routers/chat.py` diff 空 + 008 chat tool 测试全绿 |
+| `/api/chat` 9 字段与模型调用契约 | **9 字段响应与 OpenAPI 不变；后置自动提取钩子 additive** | `routers/chat.py` 仅增独立 `_auto_extract_limiter` 与 `try/except` 钩子；`chat_equal=True`，008 chat tool 与 `test_memory_auto_extract.py` 全绿 |
 | `me.py`（旅游回忆 `/api/me/memories` 等）与 `me.js` | **不改** | 文件 diff 空 |
+| `app/core/db.py` SCHEMA / `app/templates/me.html` / `app/static/` | **不改** | `git diff origin/main` 均为空；`memory_auto_extract` 动态建表 |
 | 7 个入口文件名与 `assets/` | **不变** | `test_frontend_contract.py` 原样全绿 |
-| 既有 `events` 表 | **零写入** | 记忆操作前后 `events` 行数与内容不变 |
-| OpenAPI baseline | **仅 +4 新 path key / 7 operation（相对当前 main 45→49 paths）** | 深度比对 `len(added)==4`、`removed=[]`、其余 **45** 个既有 paths 与 components 与 `origin/main` 全等（P20 时点相对 PR #3 合并基线：其余 44 paths 与 components 全等、`DEEP_COMPARE_PASS=True`） |
+| 既有 `events` 表 | **记忆/自动提取零新增写入** | 测试断言 `events` 仅含对话自身 `session_start`/`message_sent` |
+| OpenAPI baseline | **方案甲相对当前 `origin/main`（49 paths）仅 +1 新 path key `/api/memories/auto-extract` / +2 operation → 50 paths（`+80/-0`）** | 深度比对 `len(added)==1`、`removed=[]`、其余 **49** 个既有 paths 与 `components` 与 `origin/main` 全等、`/api/memories*` 5 path key / 9 operation（`DEEP_COMPARE_PASS=True`） |

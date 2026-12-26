@@ -87,13 +87,15 @@
     <section id="pane-longterm" class="pane hidden">
       <div class="me-card ltm-card">
         <h3>我的长期记忆</h3>
-        <p class="dim">这里只保存你确认过的稳定偏好。修改或删除立即生效，不影响当前这次对话画像。列表字段用逗号分隔。</p>
+        <p class="dim">这里只保存你确认过的稳定偏好。对话后自动整理候选，确认后才会成为长期记忆；修改或删除立即生效，不影响当前这次对话画像。列表字段用逗号分隔。</p>
         <div class="ltm-extract">
-          <label for="ltm-session-input">会话 ID：</label>
-          <input id="ltm-session-input" type="text" placeholder="请输入会话 ID" maxlength="100">
-          <button type="button" id="ltm-btn-extract" class="primary small">从会话提取偏好候选</button>
+          <label class="ltm-auto-toggle" for="ltm-auto-extract">
+            <input id="ltm-auto-extract" type="checkbox">
+            <span>对话后自动整理长期记忆候选</span>
+          </label>
           <button type="button" id="ltm-btn-refresh" class="ghost small">刷新</button>
         </div>
+        <p class="dim ltm-auto-hint">对话后自动整理候选，确认后才会成为长期记忆。</p>
         <div id="ltm-msg" class="dim"></div>
         <h4>待确认偏好候选</h4>
         <div id="ltm-candidates"></div>
