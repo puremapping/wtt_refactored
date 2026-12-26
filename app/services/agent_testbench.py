@@ -83,12 +83,18 @@ def checked_protocol(value: str) -> str:
 
 
 def _public_result(code: str, elapsed_ms: int, tested_at: str) -> dict:
-    return {"ok": code == "passed", "code": code, "error": _MESSAGES[code],
-            "elapsed_ms": elapsed_ms, "tested_at": tested_at}
+    # 旧版或异常记录中的未知值不能当作通过，也不直接回显原始内容。
+    return {
+        "ok": code == "passed",
+        "code": code if code in _MESSAGES else "unknown",
+        "error": _MESSAGES.get(code, "无法识别测试结果，请重新测试"),
+        "elapsed_ms": elapsed_ms,
+        "tested_at": tested_at,
+    }
 
 
 def attach_status(conn, rows: list[dict]) -> None:
-    """只为同团队外站返回当前配置的结果，不向客户端暴露指纹。"""
+    """调用方须先将 rows 限定在同一团队。只附加外站当前配置的结果，不暴露指纹。"""
     external = [r for r in rows if r["kind"] == "external"]
     if not external:
         return

@@ -245,6 +245,18 @@ def test_failed_retest_revokes_previous_pass(client, aid, opener, response, code
     assert stored(aid)["status"] == "draft"
 
 
+def test_unknown_stored_result_is_safe_and_blocks_publish(client, aid, opener):
+    assert probe(client, agent_id=aid)["ok"]
+    with db.connect() as conn:
+        conn.execute("UPDATE agent_test_results SET code=?", ("unknown-private-value",))
+    status = client.get(API).json()["items"][0]["test_status"]
+    assert not status["ok"] and status["error"]
+    assert status["code"] == "unknown"
+    assert client.get(f"{API}/{aid}").json()["test_status"] == status
+    assert client.post(f"{API}/{aid}/publish").status_code == 400
+    opener.assert_called_once()
+
+
 def test_slow_earlier_success_cannot_replace_newer_failure(client, aid, opener):
     started, release = threading.Event(), threading.Event()
 
