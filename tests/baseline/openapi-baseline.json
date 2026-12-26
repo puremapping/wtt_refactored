@@ -1704,6 +1704,512 @@
           }
         }
       }
+    },
+    "/api/session/{sid}/known-info": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Get Known Info",
+        "description": "当前会话的「已获知信息清单」（只读）。\n\n响应 = KnownInfoView：``{empty, ready, turn, groups[], missing[]}``。\n`groups[]` 仅含当前有值的公开画像字段（scalar/list 分组 + 中文 label）；\n`missing[]` 是字段级缺口（primary/destination/hours/companions），\n与 004 引导的字段条件一致。\n\n⚠️ 不含 messages / 内部字段 / 策略决策 / 密钥。\n⚠️ 归属不符与不存在统一返回 404（不区分，防探测）。",
+        "operationId": "get_known_info_api_session__sid__known_info_get",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/{sid}/corrections": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Post Corrections",
+        "description": "纠正/撤回当前会话画像（确定性、零额外 LLM）。\n\n请求：``{\"session_id\": \"ses_xxx\", \"corrections\": [CorrectionOp, ...]}``。\n`session_id` 以路径为准（body 内同名字段仅作一致性校验）；\n`user_id` / 匿名态绝不采信客户端传入，由服务端从 cookie 解析。\n\n响应（200 · CorrectionResult）：``ok/session_id/profile/summary/ready/\nturn/known_info/applied``；不追加聊天消息、不产生 tool_calls、不生成行程。\n错误：400/422 校验失败（整批不写、逐项可读 detail）、429 限流、\n404 归属不符或会话不存在（二者统一，防探测）。",
+        "operationId": "post_corrections_api_session__sid__corrections_post",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "List Evidence",
+        "description": "按城市/名称/维度查询交叉核对分组，limit 仅截取返回组数。",
+        "operationId": "list_evidence_api_evidence_get",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "City"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Dimension"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "50",
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/search": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Search Evidence",
+        "description": "联网搜索（带 TTL 缓存）；成功与降级均 200，参数非法 400，超限 429。",
+        "operationId": "search_evidence_api_evidence_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Max Results"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "0",
+              "title": "Refresh"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/online-import": {
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Import Online Evidence",
+        "description": "在线来源保存：JSON body → web_search.online_import；校验失败 400，成功 200。",
+        "operationId": "import_online_evidence_api_evidence_online_import_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/feedback": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "List Source Feedback",
+        "description": "查询当前主体的信源反馈列表（GET 不限流；匿名无合法标识返回空 items 200）。",
+        "operationId": "list_source_feedback_api_evidence_feedback_get",
+        "parameters": [
+          {
+            "name": "source_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source Key"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Submit Source Feedback",
+        "description": "写入/撤销一条信源反馈：up/down/clear 三态，返回精确三键 {ok,item,cleared}。\n\n执行顺序冻结：主体解析 → 匿名 header 校验（400）→ 写限流（429）→\n手动解析 JSON（400）→ 服务校验（ValueError → 400）→ 精确键响应。\nbody 中的 ``user_id`` 等未知键一律忽略。",
+        "operationId": "submit_source_feedback_api_evidence_feedback_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/feedback/reset": {
+      "post": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Reset Source Feedback",
+        "description": "清除当前主体的信源反馈（返回 {ok,cleared}）。\n\n- 未提供有效 ``source_key``（缺省/空串）→ 清空该主体全部反馈，忽略 ``dimension``；\n- 提供 ``source_key`` 时才按 ``dimension`` 过滤（非法仍 400）。",
+        "operationId": "reset_source_feedback_api_evidence_feedback_reset_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evidence/priorities": {
+      "get": {
+        "tags": [
+          "evidence"
+        ],
+        "summary": "List Evidence Priorities",
+        "description": "优先级预览：交叉验证分组 + 当前主体偏好权重排序与喂料代表（GET 只读、不限流）。\n\n- 参数校验同 007 ``GET /api/evidence``（非法 → 400）；``include_prompt`` 仅 0/1；\n- 匿名 header 缺失/非法按空主体（不 400）；\n- ``include_prompt=1`` 时响应额外含 ``prompt_text``；为 0 时不含该键。",
+        "operationId": "list_evidence_priorities_api_evidence_priorities_get",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "City"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Dimension"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "50",
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "include_prompt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "0",
+              "title": "Include Prompt"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

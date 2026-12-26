@@ -24,6 +24,11 @@ _load_env()
 # ---- 数据库 ----
 DB_PATH = BASE_DIR / "data" / "wtt.db"
 
+# ---- 对话引导策略（004 feature）----
+# 服务端策略开关：baseline = 改造前行为；guided = 启用引导策略库。
+# 只由服务端环境变量控制，公开 API 不暴露该参数。
+GUIDANCE_STRATEGY = os.environ.get("GUIDANCE_STRATEGY", "guided").strip().lower()
+
 # ---- 前端构建产物（可插拔）----
 # 默认 web/dist。换前端只需把构建产物放到任意目录，然后设 WTT_FRONTEND_DIST。
 # 相对路径按 BASE_DIR 解析，绝对路径原样使用。
@@ -65,6 +70,28 @@ EMBEDDING_DIM = 1024
 
 # ---- 高德（按需查询，不做批量预热） ----
 AMAP_KEY = os.environ.get("AMAP_KEY", "")
+
+# ---- 在线搜索（Tavily，008 feature）----
+# 均带默认值、缺失不抛错；TAVILY_API_KEY 为空时由上层按"未配置"处理，不阻塞启动。
+TAVILY_API_KEY = os.environ.get("TAVILY_API_KEY", "")
+TAVILY_BASE_URL = os.environ.get("TAVILY_BASE_URL", "https://api.tavily.com")
+WEB_SEARCH_CACHE_TTL_SECONDS = int(os.environ.get("WEB_SEARCH_CACHE_TTL_SECONDS", "21600"))
+WEB_SEARCH_MAX_RESULTS = int(os.environ.get("WEB_SEARCH_MAX_RESULTS", "5"))
+WEB_SEARCH_TIMEOUT_SECONDS = float(os.environ.get("WEB_SEARCH_TIMEOUT_SECONDS", "10"))
+WEB_SEARCH_RATE_ANON_PER_MIN = int(os.environ.get("WEB_SEARCH_RATE_ANON_PER_MIN", "10"))
+WEB_SEARCH_RATE_USER_PER_MIN = int(os.environ.get("WEB_SEARCH_RATE_USER_PER_MIN", "30"))
+WEB_SEARCH_CHAT_PER_SESSION = int(os.environ.get("WEB_SEARCH_CHAT_PER_SESSION", "3"))
+WEB_SEARCH_CHAT_PER_USER_DAY = int(os.environ.get("WEB_SEARCH_CHAT_PER_USER_DAY", "20"))
+
+# ---- 信源反馈权重（009 feature）----
+SOURCE_FEEDBACK_MIN_WEIGHT = float(os.environ.get("SOURCE_FEEDBACK_MIN_WEIGHT", "0.6"))
+SOURCE_FEEDBACK_MAX_WEIGHT = float(os.environ.get("SOURCE_FEEDBACK_MAX_WEIGHT", "1.8"))
+SOURCE_FEEDBACK_STEP = float(os.environ.get("SOURCE_FEEDBACK_STEP", "0.1"))
+SOURCE_FEEDBACK_HALF_LIFE_DAYS = float(os.environ.get("SOURCE_FEEDBACK_HALF_LIFE_DAYS", "30"))
+SOURCE_FEEDBACK_ANON_TTL_SECONDS = int(os.environ.get("SOURCE_FEEDBACK_ANON_TTL_SECONDS", "86400"))
+SOURCE_FEEDBACK_ANON_MAX_ENTRIES = int(os.environ.get("SOURCE_FEEDBACK_ANON_MAX_ENTRIES", "5000"))
+SOURCE_FEEDBACK_RATE_ANON_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_ANON_PER_MIN", "20"))
+SOURCE_FEEDBACK_RATE_USER_PER_MIN = int(os.environ.get("SOURCE_FEEDBACK_RATE_USER_PER_MIN", "60"))
 
 # ---- 认证 ----
 # 用于签名登录 cookie。

@@ -20,7 +20,12 @@
 | `design/DESIGN-user-system.md` | 用户系统与行为分析（v0.4）：登录、匿名政策、事件留痕 |
 | `design/INFORMATION-ARCHITECTURE.md` | 信息组织与标签体系 |
 | `design/NAVIGATION-AND-TAGS.md` | 导航与标签设计 |
+| `design/DEVELOPER-MODULE-MAP.md` | 开发者模块写者矩阵与契约清单：9 模块卡、写者矩阵、契约/不变量、三条轻量导航 |
 | `design/sse-streaming-design.md` | SSE 流式方案（6 步重构、契约变更） |
+| `design/DESIGN-city-data-pack.md` | 城市官方数据包规范：目录与 manifest、三类 CSV 字段校验、错误码与 ValidationReport、离线统一导入与多城隔离 |
+| `design/DESIGN-source-evidence.md` | 多源证据模型与交叉验证规范：字段值域与 13 错误码、单表 upsert 原子导入、主客观交叉验证、只读 API/侧栏面板与模型喂料 |
+| `design/DESIGN-source-search.md` | 在线多源搜索与真实来源接入规范：Tavily 适配器与 `OnlineCitation` 9 键、可信度/结论确定性规则、6h 内存缓存与 5 降级码、`GET /api/evidence/search` + `POST /api/evidence/online-import`、`source_kind="web"` 在线证据映射、对话 `web_search` 闸门 G1–G7、前端联网区与 `wtt:chat-result` 事件 |
+| `design/DESIGN-source-feedback.md` | 信源反馈与优先级学习（防茧房）规范：信源键归一化与主体隔离、三态幂等反馈与原因白名单、半衰期有界权重公式、模型代表冲突覆盖与探索保底、4 个反馈/优先级操作与前端 6 纯函数及时间口径 |
 
 ## research/ — 调研
 

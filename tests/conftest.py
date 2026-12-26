@@ -3,6 +3,8 @@
 要点：
   - SECRET_KEY 必须在 app.core.config 被 import 前注入（config 在 import 时读取）
   - 数据库重定向：patch app.core.db.DB_PATH（connect/init_db 都查该模块全局）
+  - 默认库隔离（autouse）：即使测试没显式请求 tmp_db，DB_PATH 也指向该测试的临时路径，
+    绝不在仓库 data/wtt.db 建文件/写字节；显式 tmp_db 随后覆盖为自己的 test.db
   - cities._cache 是进程级缓存，每次换库必须清，否则上一块测试库的城市列表串场
   - conversation 的匿名会话是进程内存，测试间要清
 """
@@ -29,6 +31,20 @@ def pytest_addoption(parser):
         default=False,
         help="重新生成 tests/baseline/openapi-baseline.json（改接口后使用）",
     )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_default_db(tmp_path, monkeypatch):
+    """默认库隔离：任何测试都不许碰仓库 data/wtt.db。
+
+    未显式请求 tmp_db 的测试也可能触发服务层连接（如内建智能体读本地景点事实
+    → agent_facts.fetch_facts → db.connect），基线会因此建出 0 字节 data/wtt.db。
+    这里先把 DB_PATH 指到本测试专属临时路径；请求了 tmp_db 的测试随后覆盖为
+    tmp_path / "test.db" 并 init_db()，互不影响。
+    """
+    import app.core.db as db_module
+
+    monkeypatch.setattr(db_module, "DB_PATH", tmp_path / "autouse.db")
 
 
 @pytest.fixture()

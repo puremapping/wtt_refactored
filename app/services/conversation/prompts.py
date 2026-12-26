@@ -109,10 +109,11 @@ EXTRACT_PROMPT = """你是信息抽取器。从旅行对话中抽取结构化信
 **别用负号或 `-` 表示删除，就用 `字段名_remove` 这个键。**
 
 ## 规则
-1. **只输出本轮新得知或修正的字段**，没提到的一律省略（不要填 null）
+1. **只输出本轮新得知或修正的字段**，没提到的一律省略（不要填 null）；**没有新信息就直接返回 `{}`**
 2. **不要推测**：用户没说同伴就别填 companions
-3. **用户纠正时以最新为准**：如果后来说的和前面矛盾，输出修正后的值
-4. 输出是 JSON 对象
+3. **用户纠正时以最新为准**：当前权威画像优先于历史发言；历史中已被用户纠正/清除的旧值一律作废，禁止再抽（除非用户本轮明确重新提起）
+4. `origin` 仅在用户明确说「从某地出发 / 出发地 / 起点」时填，不得把目的地或其他城市当作出发地
+5. 输出是 JSON 对象
 
 例：「太累了想找个人少的地方待着」
 → {"primary":"恢复/逃离","primary_intensity":4}
@@ -146,11 +147,17 @@ def _format_itinerary_brief(itinerary: dict) -> str:
             + (f"\n风险：{risk}" if risk else ""))
 
 
-def _build_reply_messages(conv: "Conversation", itinerary: dict = None):
-    """生成回复用的消息（带对话历史 + 当前行程）
+def _build_reply_messages(conv: "Conversation", itinerary: dict = None,
+                          guidance=None):
+    """生成回复用的消息（带对话历史 + 当前行程 + 可选引导策略指令）
 
     itinerary：右侧当前展示的行程。传进来让 AI「看得见」用户在看什么，
     这样用户说「最后那个太远了」时，AI 知道「最后那个」指哪。
+
+    guidance：guided 模式的 GuidanceDecision（或其 to_dict()）。
+    ⚠️ None（baseline / 未启用）时输出与改造前**完全一致** —— 策略指令
+       只能追加，不得改动既有「事实诚实 / 城市边界 / 明确指令优先 /
+       简短风格」规则（契约 C3）。
     """
     # ⚠️ 城市列表从数据库算，不写死在 prompt 里 —— 加城市只导入数据，不改代码
     system = REPLY_PROMPT.replace(
@@ -168,8 +175,50 @@ def _build_reply_messages(conv: "Conversation", itinerary: dict = None):
     if ctx:
         msgs.append({"role": "system", "content": "\n\n".join(ctx)})
 
+    # guided：追加策略指令段（baseline 不追加，保持改造前语义）
+    if guidance is not None:
+        from app.services.conversation.guidance import (
+            build_guidance_instructions,
+        )
+        instructions = build_guidance_instructions(guidance)
+        if instructions:
+            msgs.append({"role": "system", "content": instructions})
+
     msgs += conv.messages[-20:]
     return msgs
+
+
+def _void_value_texts(profile: dict) -> list:
+    """把会话内墓碑解码成面向提示词的「已作废旧值」纯文本清单。
+
+    只暴露解码后的字面值，不暴露 `_void` 键、op、field、turn 等墓碑内部结构。
+    """
+    from app.services.conversation import corrections as corr
+
+    out = []
+    seen = set()
+    for entry in corr.void_entries(profile):
+        op = entry.get("op")
+        if op not in ("replace", "remove_value", "clear"):
+            continue
+        old = entry.get("old_value")
+        if old is None:
+            continue
+        values = old if isinstance(old, (list, tuple)) else [old]
+        for value in values:
+            if value is None:
+                continue
+            text = str(value).strip()
+            if not text:
+                continue
+            if entry.get("field") == "hours":
+                text = f"{text} 小时"
+            key = (entry.get("field"), text)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(text)
+    return out
 
 
 def _build_extract_messages(conv: "Conversation"):
@@ -178,21 +227,35 @@ def _build_extract_messages(conv: "Conversation"):
     ⚠️ 关键：**只给最近几轮的用户原话，绝不给 assistant 回复、也不给完整对话结构。**
     实测教训：一旦把对话历史（含 assistant 消息）塞进来，模型会「续写对话」
     而不是执行抽取 —— 表现为返回自然语言，parse_json 得到 None。
+
+    ⚠️ 权威面（FIX-B3）：只把权威公开画像（剔除 `_` 内部键）与失效值声明
+    交给模型，绝不把 `_void` 墓碑内部结构喂给模型。
     """
+    from wtt_core.profile import public_profile
+
     msgs = [{"role": "system", "content": EXTRACT_PROMPT}]
 
     # 取用户的完整发言（不只是最近几句）—— 动机往往在后面的话里才显出来
     user_lines = [m["content"] for m in conv.messages if m.get("role") == "user"]
 
     parts = []
-    if conv.profile:
-        parts.append("已抽取到的信息（**如有新信息，可以修正之前的判断**）："
-                     + json.dumps(conv.profile, ensure_ascii=False))
-    parts.append("用户的完整发言（按时间顺序）：\n"
+    public = public_profile(conv.profile)
+    if public:
+        parts.append("当前权威画像（用户已确认，以此为准；除非用户本轮明确给出新信息或改主意，"
+                     "不要推翻，也不要把它改标为出发地）："
+                     + json.dumps(public, ensure_ascii=False))
+    void_texts = _void_value_texts(conv.profile or {})
+    if void_texts:
+        parts.append("已作废的失效值（历史发言中提及但已被用户纠正/清除，禁止再抽取，"
+                     "除非用户本轮明确重新提起）：" + "、".join(void_texts))
+    parts.append("用户的完整发言（按时间顺序，仅用于补充本轮新信息；"
+                 "与当前权威画像冲突的旧内容已作废）：\n"
                  + "\n".join(f"{i+1}. {t}" for i, t in enumerate(user_lines)))
     parts.append(
-        "请综合以上全部内容抽取结构化信息，只返回 JSON。\n"
-        "注意：**如果后面的发言推翻了前面的判断，以最新的为准**。"
+        "当前权威画像为准，历史中被纠正的旧值作废。"
+        "只输出本轮新得知或修正的字段；没有新信息就返回 {}。"
+        "origin 仅在用户明确说「从某地出发 / 出发地 / 起点」时填，"
+        "不得把目的地当作出发地。只返回 JSON。"
     )
 
     msgs.append({"role": "user", "content": "\n\n".join(parts)})

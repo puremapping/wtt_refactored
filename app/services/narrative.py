@@ -33,6 +33,38 @@ NARRATIVE_PROMPT = """你是旅行规划助手。用户告诉我这次旅行的�
 """
 
 
+def _real_name_variants(stops: list) -> list:
+    """真实站点的全称 + 已支持后缀去短名，按长度倒序（便于最长匹配剥离）"""
+    suffixes = ("风景区", "旅游区", "景区", "博物馆", "博物院", "纪念馆", "公园")
+    names = set()
+    for s in stops or []:
+        n = (s or {}).get("name") if isinstance(s, dict) else None
+        if not n:
+            continue
+        names.add(n)
+        for suf in suffixes:
+            if n.endswith(suf) and len(n) > len(suf):
+                names.add(n[:-len(suf)])
+    return sorted(names, key=lambda x: (-len(x), x))
+
+
+def _split_fake_mentions(word: str, real_names: list) -> list:
+    """从正则候选片段里剥离所有真实站名/简称，返回残留的、仍以景点后缀结尾的虚构片段。
+
+    例如「天坛公园和中山公园」剥离「天坛公园」后残留「和中山公园」→ 报告；
+    「到达天坛公园」剥离后只剩「到达」→ 无残留，不报告。
+    """
+    import re
+    residual = word
+    for r in real_names:
+        if r and r in residual:
+            residual = residual.replace(r, " ")
+    pattern = (r"[\u4e00-\u9fa5]{2,10}"
+               r"(?:景区|风景区|公园|博物馆|纪念馆|寺|宫|园|塔|桥|长城|"
+               r"胡同|大街|广场|大学|美术馆|艺术区)")
+    return [m.group(0).strip() for m in re.finditer(pattern, residual) if m.group(0).strip()]
+
+
 def _verify_narrative(text: str, stops: list) -> tuple:
     """校验叙述里有没有幻觉景点
 
@@ -41,10 +73,10 @@ def _verify_narrative(text: str, stops: list) -> tuple:
     做法：从叙述里找出「看起来像景点名」的词（含「景区/公园/博物馆/寺/宫/园」
     等后缀），检查是否都在实际站点里。不在的就是疑似幻觉。
 
-    ⚠️ BUG-10 修复：正则的 {2,10} 前缀会把上下文一起抓进来
-    （「到达故宫博物院」→「到达故宫」），原实现整词比对导致
-    几乎每条真叙述都误报幻觉、总是触发重写（多烧一次 LLM 且救不回来）。
-    现在用「后缀窗口」判断候选词是否指代真实站点（见 _is_real_mention）。
+    边界拆分（002 US1 / R1）：正则 {2,10} 前缀会把上下文一起抓进来，候选片段里
+    可能同时含真实站名和虚构地点（「天坛公园和中山公园」）。旧实现「片段任意位置
+    含真实站名就整体放行」会漏报。现在对每个候选片段先剥离全部真实站点全称/简称，
+    若残留部分仍以景点后缀结尾则报告为可疑（见 _split_fake_mentions）。
 
     已知局限：无景点后缀的幻觉（「杭州西湖」）抓不到 —— 不引 NER 的
     前提下接受此取舍，第一道防线是 prompt 的硬性约束。
@@ -53,14 +85,7 @@ def _verify_narrative(text: str, stops: list) -> tuple:
     if not text:
         return True, []
 
-    real = {s["name"] for s in stops if s.get("name")}
-    # 真实景点的简称（去掉后缀）也认
-    real_short = set()
-    for n in real:
-        real_short.add(n)
-        for suf in ("景区", "风景区", "旅游区", "博物馆", "博物院", "纪念馆", "公园"):
-            if n.endswith(suf) and len(n) > len(suf):
-                real_short.add(n[:-len(suf)])
+    real_names = _real_name_variants(stops)
 
     # 找出叙述里带景点特征后缀的词
     pattern = (r"[\u4e00-\u9fa5]{2,10}"
@@ -69,9 +94,9 @@ def _verify_narrative(text: str, stops: list) -> tuple:
     suspects = []
     for m in re.finditer(pattern, text):
         word = m.group(0)
-        if _is_real_mention(word, real_short):
-            continue
-        suspects.append(word)
+        for fake in _split_fake_mentions(word, real_names):
+            if not _is_real_mention(fake, set(real_names)) and fake not in suspects:
+                suspects.append(fake)
 
     return (len(suspects) == 0), suspects[:5]
 
@@ -105,14 +130,43 @@ ASSESS_PROMPT = """你是旅行规划助手。根据给出的行程，给出简�
 不要任何解释。"""
 
 
+def _safe_narrative(itinerary_dict: dict, motivation: str) -> str:
+    """确定性安全叙述（NarrativeFallback）：只用真实站点的 name/arrive/hours 与动机拼出，
+    不包含任何模型自由生成的地点。"""
+    it = itinerary_dict or {}
+    stops = [s for s in (it.get("stops") or []) if (s or {}).get("name")]
+    mot = (motivation or "").strip() or "你的出行需求"
+    hours = it.get("hours")
+    if not stops:
+        return f"这条行程暂时没有可用站点，请调整时间或偏好后重新规划。你的动机是：{mot}。"
+
+    parts = []
+    for s in stops:
+        seg = f"{s.get('arrive', '')} 到达 {s['name']}".strip()
+        if s.get("hours") is not None:
+            seg += f"（建议停留 {s['hours']} 小时）"
+        parts.append(seg)
+    route = "；".join(parts)
+    total = f"，全程约 {hours} 小时" if hours not in (None, "") else ""
+    return (f"考虑到你的动机「{mot}」，为你安排了 {len(stops)} 个站点{total}：{route}。"
+            f"以上仅为行程中的真实站点信息，请按到达时间依次前往。")
+
+
 def narrate(itinerary_dict: dict, motivation: str, llm=None,
             profile: dict = None) -> str:
     """生成行程叙述
 
     profile：完整画像（可选）。带上它能让叙述更贴合用户的具体约束，
     比如同伴是父母就少提"暴走"，提到人流少就强调安静。
+
+    防幻觉与安全降级（002 US1 / C1）：
+      1. 首次输出非空且校验通过 → 原样返回（1 次调用）；
+      2. 首次为空或校验失败 → 最多重写 1 次；
+      3. 重写合格 → 返回重写结果；重写为空/不合格/异常 → 返回确定性安全叙述，
+         绝不返回已知含虚构地点的原文。
     """
     llm = llm or LLM()
+    stops = itinerary_dict.get("stops", [])
 
     stops_desc = "\n".join(
         f"{s['arrive']} {s['name']}（{s['level']}，{s['district']}）"
@@ -150,28 +204,45 @@ def narrate(itinerary_dict: dict, motivation: str, llm=None,
 
 请把这条行程讲给用户听。"""
 
-    text = llm.chat([
-        {"role": "system", "content": NARRATIVE_PROMPT},
-        {"role": "user", "content": user},
-    ], temperature=0.7).strip()
+    def _acceptable(t: str) -> bool:
+        if not t:
+            return False
+        ok, _ = _verify_narrative(t, stops)
+        return ok
 
-    # 防幻觉校验：提到不存在的景点就重写一次
-    ok, suspects = _verify_narrative(text, itinerary_dict.get("stops", []))
-    if not ok:
+    try:
+        text = (llm.chat([
+            {"role": "system", "content": NARRATIVE_PROMPT},
+            {"role": "user", "content": user},
+        ], temperature=0.7) or "").strip()
+    except Exception:
+        text = ""
+
+    if _acceptable(text):
+        return text
+
+    # 首次为空或校验失败：重写一次（附上可疑地点提示）
+    if text:
+        _, suspects = _verify_narrative(text, stops)
         retry_user = (user
                       + f"\n\n⚠️ 上一次回答里提到了不在行程中的地点："
                         f"{'、'.join(suspects)}。"
                         f"请重写，**只准提到上面列出的景点**。")
-        text2 = llm.chat([
+    else:
+        retry_user = (user
+                      + "\n\n⚠️ 上一次回答为空。请重写，**只准提到上面列出的景点**。")
+    try:
+        text2 = (llm.chat([
             {"role": "system", "content": NARRATIVE_PROMPT},
             {"role": "user", "content": retry_user},
-        ], temperature=0.5).strip()
-        ok2, _ = _verify_narrative(text2, itinerary_dict.get("stops", []))
-        if ok2 or not text2:
-            text = text2 or text
-        # 若重写仍不合格，保留原文但标注（宁可如实告知，不假装没问题）
+        ], temperature=0.5) or "").strip()
+    except Exception:
+        text2 = ""
+    if _acceptable(text2):
+        return text2
 
-    return text
+    # 重写仍为空或不合格：返回确定性安全叙述，绝不返回已知含虚构地点的原文
+    return _safe_narrative(itinerary_dict, motivation)
 
 
 def assess(itinerary_dict: dict, llm=None) -> dict:

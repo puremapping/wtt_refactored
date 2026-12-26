@@ -18,8 +18,17 @@ MVP 简化说明：
   - 「拥挤度」用平台的「重点景区饱和指数」真实数据
 """
 from dataclasses import dataclass, field
+import math
 
 from app.core.db import connect
+
+# 强度默认值 / 合法范围（US2 归一化约定：越界截断，非法回落默认）
+DEFAULT_INTENSITY = 3
+INTENSITY_MIN = 1
+INTENSITY_MAX = 5
+
+# 无特定信号命中时补的确定性基础理由（排序截取后补，不改变排序与理由码）
+BASE_REASON = "综合匹配度较高"
 
 # ---- 动机 → 排序偏好映射（PRD 3.1 模块二）----
 # 每项：(标签关键词, 权重调整)
@@ -206,6 +215,70 @@ def _norm_crowd(crowd):
     return min(1.0, max(0.0, crowd / 100.0))
 
 
+def _normalize_intensity(intensity) -> int:
+    """强度归一化（US2）：score_one 与 recommend 共用同一规则。
+
+    - 布尔/缺失/不可解析（含 nan/inf）回落默认 3
+    - 数值（允许数字字符串/浮点）截断到 1..5（浮点按数值截断）
+    """
+    if isinstance(intensity, bool) or intensity is None:
+        return DEFAULT_INTENSITY
+    if isinstance(intensity, str):
+        try:
+            intensity = float(intensity.strip())
+        except (ValueError, TypeError):
+            return DEFAULT_INTENSITY
+    elif not isinstance(intensity, (int, float)):
+        return DEFAULT_INTENSITY
+    try:
+        value = float(intensity)
+    except (ValueError, TypeError, OverflowError):
+        return DEFAULT_INTENSITY
+    if not math.isfinite(value):
+        return DEFAULT_INTENSITY
+    return int(min(INTENSITY_MAX, max(INTENSITY_MIN, value)))
+
+
+def _normalize_city(city):
+    """城市规范化：返回 (city 或 None, 合法与否)。
+
+    - None → (None, True) 不限定城市
+    - 字符串去首尾空白；空串/纯空白 → (None, True)
+    - 非字符串 → (None, False) 非法，调用方返回空列表
+    """
+    if city is None:
+        return None, True
+    if not isinstance(city, str):
+        return None, False
+    return (city.strip() or None), True
+
+
+def _normalize_top_k(top_k):
+    """top_k 归一化：仅接受正整数（整数值浮点/数字字符串可解析）；非法返回 None。"""
+    if isinstance(top_k, bool) or top_k is None:
+        return None
+    if isinstance(top_k, str):
+        try:
+            top_k = float(top_k.strip())
+        except (ValueError, TypeError):
+            return None
+    elif not isinstance(top_k, (int, float)):
+        return None
+    try:
+        value = float(top_k)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not math.isfinite(value) or not value.is_integer():
+        return None
+    k = int(value)
+    return k if k > 0 else None
+
+
+def _sort_key(x: "Scored"):
+    """显式稳定排序键：分数 → 理由数 → 名称 → id（不依赖数据库返回顺序）"""
+    return (-x.score, -len(x.reasons), x.name, x.id)
+
+
 def load_candidates(city: str = None, limit=None):
     """从库里取候选景区（含饱和指数、地铁信息、坐标）
 
@@ -214,6 +287,9 @@ def load_candidates(city: str = None, limit=None):
       - transport / crowd_index 的 join 带 (名称, 城市) 双条件 ——
         两城同名景点的交通与人流数据绝不互相串
     """
+    city, valid = _normalize_city(city)
+    if not valid:
+        return []
     sql = """
         SELECT a.id, a.name, a.level, a.district, a.address,
                a.ticket_free, a.price_high, a.price_low,
@@ -259,7 +335,7 @@ def score_one(item: Scored, motivation: str, intensity: int) -> Scored:
         data_confidence（数据契约：把已在算的东西留下来）
     """
     rules = MOTIVATION_RULES.get(motivation, {})
-    k = intensity / 5.0                  # 强度归一化，最高 1.0
+    k = _normalize_intensity(intensity) / 5.0   # 强度归一化到 1..5，最高 1.0
     reasons = []
     match_reasons = []                   # 结构化理由码
     penalties = []                       # 扣分明细
@@ -366,13 +442,15 @@ def score_one(item: Scored, motivation: str, intensity: int) -> Scored:
     # --- 4. 画像匹配度（原 0.15 → 降权为 0.05 + 0.08·lv）---
     s_profile = 0.05 + 0.08 * lv
 
-    item.score = s_level + s_profile + s_pref - penalty_crowd
-    item.score_breakdown = {
+    # 分项与总分按同一舍入精度计算，保证 sum(score_breakdown) ≈ score
+    breakdown = {
         "level": round(s_level, 4),
         "profile": round(s_profile, 4),
         "preference": round(s_pref, 4),      # 净值（含 avoid 扣分）
         "crowd_penalty": round(-penalty_crowd, 4),
     }
+    item.score_breakdown = breakdown
+    item.score = round(sum(breakdown.values()), 4)
     item.reasons = reasons
     item.match_reasons = match_reasons
     item.penalties = penalties
@@ -386,10 +464,24 @@ def recommend(motivation: str, intensity: int = 3, top_k: int = 10,
               city: str = None):
     """主入口：返回按动机排序的景区列表
 
-    city：限定城市（Phase 2c）。None = 全部城市（调试接口用）。
+    city：限定城市（Phase 2c）。None/空白 = 全部城市（调试接口用）；
+    非字符串或未知城市返回空列表，不跨城回退。
+    top_k：仅接受正整数（整数值浮点/数字字符串可解析），其余返回空列表。
     """
+    city, valid = _normalize_city(city)
+    if not valid:
+        return []
+    top_k = _normalize_top_k(top_k)
+    if top_k is None:
+        return []
+
     items = load_candidates(city=city)
     scored = [score_one(i, motivation, intensity) for i in items]
-    # 有理由的排前面，再按分数
-    scored.sort(key=lambda x: (-x.score, -len(x.reasons)))
-    return scored[:top_k]
+    # 先按分数降序，再按理由数降序；并列用显式稳定键 (name, id)
+    scored.sort(key=_sort_key)
+    top = scored[:top_k]
+    # 排序截取后补确定性基础理由（不改变排序，不产生理由码/扣分项）
+    for item in top:
+        if not any(isinstance(r, str) and r.strip() for r in item.reasons):
+            item.reasons = [BASE_REASON]
+    return top

@@ -66,6 +66,16 @@ def _is_generate_intent(user_text: str) -> bool:
         return True
     if re.search(r"(一天|两天|半天|一日|两日).{0,4}(行程|路线|路线图)", t):
         return True
+    # 「排行程 / 排下行程 / 排行程单」类口语指令（R2 真实 GLM：
+    # 「别问了，直接给我排行程吧」未命中上面白名单）。
+    # 仍不放宽成裸「排」（防「排队/排练」误触），且只认明确指令语境，
+    # 排除一般疑问句（「你在排行程吗」「你想让我排行程吗」）。
+    if re.search(r"排\s*[个下]?\s*行程单?", t) and not re.search(
+        r"(吗|嘛|呢)\s*[。.!！~～\s]*$|[？?]\s*$"
+        r"|(你在|想让我|要不要|是不是|能不能|可不可以|会不会|用不用|需不需要|是否)",
+        t,
+    ):
+        return True
     return False
 
 
@@ -91,8 +101,31 @@ def _should_allow_propose(user_text: str) -> bool:
     return any(k in t for k in triggers)
 
 
+_TIME_SENSITIVE_KEYWORDS = (
+    "现在", "目前", "最新", "近期", "最近", "预约", "门票", "票价",
+    "多少钱", "开放时间", "营业时间", "开门", "关门", "暂停", "关闭",
+    "公告", "评价", "口碑",
+)
+
+_WEB_SEARCH_QUERY_MAX_LEN = 200
+
+
+def _is_time_sensitive_intent(user_text: str) -> bool:
+    """判断用户是否在问时效性/事实性外部信息（G2 意图白名单）
+
+    任一关键词子串命中即放行；非 str / 空 → False。
+    """
+    if not isinstance(user_text, str):
+        return False
+    t = user_text.strip()
+    if not t:
+        return False
+    return any(k in t for k in _TIME_SENSITIVE_KEYWORDS)
+
+
 def _sanitize_tool_calls(tool_calls: list, user_text: str,
-                         has_itinerary: bool) -> list:
+                         has_itinerary: bool,
+                         allow_web_search: bool = False) -> list:
     """服务端校验 + 过滤工具调用
 
     过滤规则：
@@ -100,11 +133,20 @@ def _sanitize_tool_calls(tool_calls: list, user_text: str,
       2. propose 需要「调整意图」，否则丢弃
       3. generate 需要「生成意图」，否则丢弃
       4. 参数非法时丢弃
+      5. web_search：须 allow_web_search + 时效意图 + 合法 query（G2–G4），
+         同轮最多保留 1 个
     """
     out = []
+    web_search_kept = False
     for tc in tool_calls or []:
         name = tc.get("name")
-        args = tc.get("args") or {}
+        # 类型防护（R3 / FR-015）：模型 arguments 可能解析出 list/str/int 等
+        # 非 dict 非空值；不防护会在 args.get 处抛 AttributeError 导致 500。
+        # 非 dict 一律丢弃该项（校验失败只丢弃不报错），dict 入参行为不变。
+        raw_args = tc.get("args")
+        if not isinstance(raw_args, dict):
+            continue
+        args = raw_args
 
         if name == "propose_modify_itinerary":
             if not has_itinerary:
@@ -119,6 +161,27 @@ def _sanitize_tool_calls(tool_calls: list, user_text: str,
             if not _is_generate_intent(user_text):
                 continue
             out.append(tc)
+
+        elif name == "web_search":
+            if not allow_web_search:
+                continue
+            if web_search_kept:
+                continue
+            if not _is_time_sensitive_intent(user_text):
+                continue
+            query = args.get("query")
+            if not isinstance(query, str):
+                continue
+            query = query.strip()
+            if not query:
+                continue
+            query = query[:_WEB_SEARCH_QUERY_MAX_LEN]
+            new_tc = dict(tc)
+            new_args = dict(args)
+            new_args["query"] = query
+            new_tc["args"] = new_args
+            out.append(new_tc)
+            web_search_kept = True
 
     return out
 
@@ -178,6 +241,9 @@ def _fallback_reply(tool_calls: list, conv: "Conversation") -> str:
 
     if name == "generate_itinerary":
         return "好，我按你现在说的给你排一条行程。"
+
+    if name == "web_search":
+        return "我帮你联网查一下最新的公开信息，来源链接见右侧「来源与交叉验证」。"
 
     if name == "propose_modify_itinerary":
         act = args.get("action")

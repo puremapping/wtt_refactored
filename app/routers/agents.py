@@ -83,7 +83,10 @@ async def api_update_agent(agent_id: str, request: Request,
               ("name", "region", "description", "prompt", "endpoint", "auth",
                "protocol")
               if k in body}
-    ok = agent_svc.update_agent(agent_id, team_id, **fields)
+    try:
+        ok = agent_svc.update_agent(agent_id, team_id, **fields)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     return {"ok": ok}
 
 

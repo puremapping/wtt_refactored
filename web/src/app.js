@@ -1,5 +1,7 @@
 /* Where to Travel — 前端（多轮对话版 + 用户系统） */
 
+import { initPanel } from './known-info.js';
+
 const $ = (s) => document.querySelector(s);
 const show = (el) => el.classList.remove('hidden');
 const hide = (el) => el.classList.add('hidden');
@@ -12,6 +14,9 @@ let lastItinerary = null;
 let busy = false;
 let chatConfigured = true;
 let currentUser = null;      // 登录用户，null = 匿名
+const knownInfoReady = initPanel(document, {
+  onProfile: (p) => renderProfile(p || {}),
+});
 
 // ────────── 基础 ──────────
 
@@ -227,11 +232,13 @@ async function send(text) {
 
   try {
     const d = await postJSON('/api/chat', { text: t, session_id: sessionId });
+    window.dispatchEvent(new CustomEvent('wtt:chat-result', { detail: d }));
 
     sessionId = d.session_id;
     removeTyping();
     addMessage('assistant', d.reply, d.delegated_to);
     renderProfile(d.profile || {});
+    knownInfoReady.then((panel) => panel && panel.refreshFromChat(d));
 
     // 匿名用户第一次生成行程后，提示登录
     if (d.logged_in === false && d.itinerary) {
@@ -446,6 +453,7 @@ function restart() {
   lastItinerary = null;
   $('#messages').innerHTML = '';
   $('#profile').innerHTML = '<div class="empty">还没开始聊</div>';
+  knownInfoReady.then((panel) => panel && panel.reset());
   hide($('#cta-block'));
   hide($('#result-block'));
   hide($('#btn-restart'));
@@ -565,6 +573,7 @@ async function loadHistory(sid) {
     renderProfile(d.profile || {});
     show($('#btn-restart'));
     sessionId = d.session_id;
+    knownInfoReady.then((panel) => panel && panel.load(sessionId));
     (d.messages || []).forEach((m) => {
       addMessage(m.role === 'user' ? 'user' : 'assistant', m.content, m.source);
     });

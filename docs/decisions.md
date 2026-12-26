@@ -97,3 +97,62 @@
 **为什么**：曾尝试把 `spike_sse_stream/` 移进 `experiments/`，发现它 import 写死（`from spike_sse_stream.xxx`、`uvicorn spike_sse_stream.app`），移走即断，要改十几处引用。这暴露了本质——**搬目录不是转正**，提取增量才是。
 
 **被否**：把实验目录整体升格为生产目录。会带来大量路径修正，且实验代码与生产代码的职责本就不同。
+
+---
+
+## D-010 城市官方数据包标准与离线统一导入
+
+**决策**：接新城市统一采用仓库内静态数据包目录 `data/city-packs/<slug>/`（`manifest.json` + `attractions.csv`/`transport.csv`/`crowd_index.csv`），manifest 固定 `schema_version="1.0"` 与规范城市名（不带「市」后缀），每个数据集要么声明 `{file, source, retrieved_at}`（`retrieved_at` 不得用导入日冒充，推断依据写 `notes`），要么显式声明 `{missing: true, reason}`。提供纯文件级零 DB/网络/LLM 的 `validate_pack` 与单事务原子 upsert 的 `import_pack`（按 `(名称, 城市)` 关联三表、未提供坐标与空单元格保留原值、失败整体回滚、幂等、成功后 `cities.invalidate()`），只通过离线服务函数与 CLI（`python -m app.scripts.import_city_pack`，支持 `--check-only`）接入，不新增 HTTP 路由，不改 `/api/chat`、OpenAPI baseline 与 7 个前端入口。城市注册表继续从 `attractions.city` 派生，`resolve_city` 顺序为城市名完全匹配 → 城市名包含 → 区名（唯一城市才返回，多城同名区/同名简称歧义返回 `None`）→ 别名。规范全文见 `docs/design/DESIGN-city-data-pack.md`。
+
+**为什么**：此前接城市靠零散专用脚本（如 `import_chengdu.py`），来源/时间/缺失原因散落在脚本注释里，无统一机器校验，坏数据容易半截写库；多城同名行政区按列表首命中解析会静默串城。目录 + manifest + CSV 对齐既有三表 schema 与仓库官方 CSV 现状，纯 stdlib 即可解析和 diff，无需新依赖、新表或新路由；把来源可追溯、缺失不编造、原子回滚、多城隔离做成确定性代码约束（而非文档约定），新增城市才能零业务代码改动接入。默认离线且绝不触碰真实 `data/wtt.db`，保证可复算与安全测试。
+
+**被否**：
+- 每城专用脚本：继续为每座城写一套 Python 导入脚本与手工约定——无统一校验、无来源/缺失元数据约束，重复造轮子且质量不可控（旧脚本保留不删，新接入统一走数据包）。
+- 在线管理 HTTP 端点：新增 `POST /api/admin/city-packs/import` 之类的在线导入接口——导入是低频离线运维动作，在线化会带来 `ADMIN_TOKEN` 鉴权、限流、越权测试面与 OpenAPI baseline 变更，收益不抵成本。
+- 宽松城市名「市」后缀归一：校验/导入时自动把「成都市」去「市」或模糊匹配——属于隐式魔法，会掩盖真实城市错配；改由数据包制作者在生成时显式规范 `city` 与 `manifest.city`，行级不一致直接报 `city_mismatch`。
+- 区名歧义保持首命中：`resolve_city` 区名分支继续返回景区数排序后第一个命中城市——多城同名区（如两城都有「朝阳区」）会串到别的城市；改为唯一城市才返回、多城歧义返回 `None`，由用户显式给出城市名。
+
+---
+
+## D-011 多源证据采用编码值判一致、只读查询与侧栏展示
+
+**决策**：多源证据（G2 #2）以受控编码 `value`（按 5 个 `dimension` 限定值域）判定一致/冲突、自由文本 `summary` 仅作展示；客观块与主观块分开计算子状态（`conflicting` 与 `divergent_opinion` 分开），主状态按「双空 `empty` → 客观 `conflicting` → 客观非空取其状态 → 否则取主观状态」4 步优先级汇总，来源数按 `source_name` 去重，`citations` 全量保留且不设 `winner`/`merged_value`。证据落单表 `evidence_records`（17 列，唯一键 `(city,name,dimension,source_name,source_url,source_ref)`），只走离线 JSON + CLI（`--check-only`）经 `SAVEPOINT evidence_batch` 单事务 upsert，不写 `attractions`、不调 `cities.invalidate()`；查询只新增只读 `GET /api/evidence`（OpenAPI baseline 仅 additive 加这一条），对话页侧栏用独立自挂载的 `source-evidence-panel` 面板展示，模型喂料在 `BuiltinAgent._facts_block` 末尾拼接 `build_prompt_evidence_text`（无证据时字节不变）。规范全文见 `docs/design/DESIGN-source-evidence.md`。
+
+**为什么**：自由文本判等会把「免费」「免门票」误判为冲突，而用 LLM 判语义又破坏确定性与离线零模型边界；受控编码值使交叉验证 100% 可单测、结果可复算。主客观混判会把「门票一致但体验差评」误报成事实冲突，拆子块 + 固定优先级既保住客观冲突优先级又不丢主观分歧。证据导入是低频数据治理动作，离线单表 SAVEPOINT 导入零鉴权/CSRF 负担、不污染官方景区表与城市边界；只读 GET + 独立侧栏面板不碰 `/api/chat` 9 字段、`app.js` 与 7 入口契约，`_facts_block` 空证据字节不变保护既有 facts 断言与 prompt 基线。
+
+**被否**：
+- 自由文本判冲突：直接拿 `summary` 中文文本或 LLM 语义判等判冲突——同义表述被误判为冲突、结果不可复算、引入 LLM 调用与离线测试不确定性。
+- 改 `/api/chat` 塞证据字段：在 `/api/chat` 响应里加 `evidence` 字段——破坏 004/005 冻结的 `/api/chat` 契约与 OpenAPI baseline，迫使改 `routers/chat.py` 与 `app.js` 主循环，回归面大。
+- 在线 HTTP 导入写端点：新增 `POST /api/evidence/import` 等在线导入接口——低频治理动作却要承担写鉴权、限流、CSRF 与演示数据被在线灌库的安全风险，收益不抵成本。
+- 主客观混判冲突：把客观证据与主观评价放进同一池子判冲突、或只返回一个合并 `winner` 值——会把「票价客观一致、体验主观分歧」误标为事实冲突，或把客观冲突静默二选一、抹掉冲突方来源。
+
+---
+
+## D-012 在线来源走正规搜索 API 服务端代调、确定性规则判结论、对话工具四道闸
+
+**决策**：008「在线多源搜索与真实来源接入」由服务端经可替换适配器（默认 `TavilyProvider`，`POST {TAVILY_BASE_URL}/search`，`search_depth="basic"`、不取 `answer`/`raw_content`）按需调用正规搜索 API，结果规范化为固定 9 键 `OnlineCitation`（`title`/`url`/`snippet`/`site_name`/`published_date`/`retrieved_at`/`credibility`/`credibility_reason`/`rule_matches`），按去 fragment 的 URL 去重、最多 `max_results` 条；可信度按域名/AI 标识/低质站点表确定性分级（`gov` 域名→`high`、AI 标识或 `bk.taobao.com`→`low`、其余 `medium`，四理由标签公开可解释），客观结论只由两条确定性正则规则产出（`ticket_free` 的 FREE_RE/PAID_RE 歧义不判、`level` 唯一 1A–5A），不用 LLM。查询结果走进程内短 TTL 缓存（键 `(query.strip(), max_results)`、默认 21600 秒、`refresh=1` 强制刷新、失败不缓存），响应固定 7 键 `ok/query/from_cache/retrieved_at/expires_at/citations/degraded`，降级固定 5 码 `not_configured/timeout/rate_limited/upstream_error/invalid_response` 与固定中文短句（无上游原文、无 Key），上游重试 ≤1 次；未配置 `TAVILY_API_KEY` 时零网络调用且不阻塞启动。HTTP 只新增两条：`GET /api/evidence/search`（参数手动校验 400、限流 429、成功与降级都 200）与 `POST /api/evidence/online-import`（服务端只采信 6 个输入键并重算可信度/规则、返回 7 键结果 `count == inserted+updated+unchanged` 与 `skipped_unmatched`），在线来源以 `source_kind="web"`（`SOURCE_KINDS` 新增「在线检索」）、`is_demo=false`、`evidence_type="objective"`、`time_basis` 取 `published`/`collected` 复用 007 `evidence_records` 并按 URL 幂等。对话助手 `web_search` 工具只在 Key 非空时给模型，经服务端 G1–G7 闸门（可用性、时效意图关键词表、query ≤200、每轮 1 次、`blocked` 过滤、每会话 3 次/每用户每日 20 次、缓存优先），**不新增第三次模型调用**，`/api/chat` 9 字段不变，`tool_calls` 项为 `{"name":"web_search","args":{"query":...}}`，前端经 `wtt:chat-result` 事件联动面板（`app.js` 仅 1 行）。前端联网区双路径 `evidence.js/css`，导出 `credibilityLabel/renderOnlineCitation/renderOnlineResults/extractChatSearchQuery`，全部转义 + `safeUrl` + `rel="noopener noreferrer"`。规范全文见 `docs/design/DESIGN-source-search.md`。
+
+**为什么**：实时性只能来自正规搜索 API——实测后端直连携程 302 到验证页、小红书可读但不稳定，而搜索 API 自带的摘要已含票价/预约/点评信息；服务端代调让 Key 不进浏览器，并可统一做缓存、限流、重试、降级与脱敏。可信度与结论规则必须确定性、可解释、可复算：域名/AI 标识是公开可见特征，歧义不判是防止把规则误抽变成 007 的假冲突；只让能明确判定的客观结论入库，未命中规则只展示不入库，避免脏证据污染交叉验证。内存 6h 缓存 + 失败不缓存既省配额又不把一次故障放大成 TTL 内的持续错误，不落 DB/文件避免「陈旧快照」回潮。对话侧四道闸由代码做（宪法 II：prompt 是建议、代码才是约束），模型乱调也烧不到配额；不加第三次模型调用保住 004/005「两次独立模型调用」不变量与既有调用计数测试，用「服务端执行 + 面板展示真实来源 + 兜底话术」在零额外模型成本下闭环；`app.js` 仅 1 行事件派发让 007 的 `app.js` 不含 `source-evidence-panel` 契约测试继续成立。未配置 Key 时优雅降级而不阻塞启动，保证 CI 与无 Key 环境全绿。
+
+**被否**：
+- 静态快照会腐烂：把搜索结果做成离线快照/定时全量抓取预热——快照随时间失效，完全丧失搜索的意义，且滑向「陈旧快照冒充实时结果」。
+- 后端硬抓平台页：后端 `httpx` 直抓携程/小红书等平台页取正文——实测 302 验证页、稳定性差，绕过反爬合规风险高，且违反「不抓整页全文/不绕过验证页」边界；只用搜索 API 摘要。
+- 前端直连暴露 Key：浏览器直接调 Tavily——Key 暴露在前端、无法服务端缓存/限流/脱敏，也绕开预算闸门。
+- 加第三次 LLM 调用合成回答：把搜索结果塞回 prompt 再生成一次回复——破坏「抽取 + 回复」两次调用不变量、冲击既有调用计数与引导/模拟回归、增加延迟与费用。
+- LLM 判摘要结论：用 LLM 从摘要抽 `dimension`/`value` 或判冲突——增加模型成本与不确定性、不可复算、违背「默认不新增 LLM 调用」；改为确定性正则 + 歧义不判。
+
+---
+
+## D-013 信源反馈按主体隔离 + 匿名内存 TTL + 有界衰减权重 + 冲突覆盖防茧房
+
+**决策**：009「信源反馈与优先级学习（防茧房）」的偏好权重严格按**反馈主体隔离**（登录取服务端 `current_user_optional` 的 `user["id"]`、内部键 `user:<id>`，忽略 body `user_id`；匿名取 `X-Feedback-Anon-Id` 头、正则 `^[A-Za-z0-9_-]{8,64}$`、内部键 `anon:<id>`），**不存在全站共享权重**。存储分层：登录落新表 `source_feedback`（10 列，DDL 与 `data-model.md` §2.3 一致，`UNIQUE(user_id, source_key, dimension)`，SQL 强制 `WHERE user_id=?`）；匿名只存进程内存 `_ANON_STORE` + `threading.Lock` + 24h 滑动 TTL（默认 86400s，重启清空，绝不落 SQLite，遵守宪法 III）。反馈采用三态设值幂等 `up/down/clear`（`dimension` 默认 `"*"`、显式 `""` 非法；原因限 5 个白名单 code `accurate`/`helpful`/`spammy`/`outdated`/`unreliable` 或空串；同 `(value, reason, dimension)` 重复提交不刷新 `updated_at` 防刷衰减时钟；`clear` 删行并幂等返回 `cleared=true, item.value="clear", weight=1.0, updated_at=""`）。权重由公开确定性纯函数 `compute_weight` 计算：半衰期衰减 `0.5**(age/half_life)` + 线性有界截断 `clamp(1.0 + step*net, min_w, max_w)`（默认 0.6/1.8/0.1/30 天，无匹配行精确中性 1.0，`dimension="*"` 只算全局一次）。优先级应用走显式参数与独立预览接口：`build_prompt_evidence_text(city, limit=12, weights=None)` 以 `evidence_id` 为键，全 1.0 中性短路委托原 `_select_prompt_citations` 保证无反馈逐字不变；冲突/多值组优先覆盖不同结论值（≤4 个值 100% 覆盖）+ 剩余名额补未出现 `source_kind` 探索保底，单值组第 2 个优先不同 `source_kind`；展示排序 `priority_citations` 全量保留只重排并附 `preference_weight`/`preference_label`，公开 `credibility` 与交叉验证统计/状态不动。HTTP 仅新增 3 个 path key（`/api/evidence/feedback` GET+POST、`/api/evidence/feedback/reset` POST、`/api/evidence/priorities` GET，共 4 个操作；POST 用 `request: Request` 手动解析 JSON 保证 400 而非 422，写限流匿名 20/分、登录 60/分超限 429 且零写库）；前端双路径 `evidence.js` 导出 6 个纯函数（`sourceKeyFromCitation`、`sortCitationsByWeight`、`preferenceLabel`、`timeBasisLabel`、`onlineTimeLabel`、`renderFeedbackControls`），`renderCitation`/`renderDimensionGroup` 可选第二参数省略时逐字不变，匿名 ID 存 localStorage `wtt_feedback_anon_id`，事件委托挂 `#source-evidence-panel` 不改 `app.js`。时间口径严格区分「发布时间/采集整理时间/生效时间/检索时间」（`onlineTimeLabel` 无 `published_date` 时标「检索时间」）。规范全文见 `docs/design/DESIGN-source-feedback.md`。
+
+**为什么**：全站共享权重会被单用户刷赞带偏所有人和模型参考，主体级隔离让「伪造匿名 ID」只能改自己的视图，从结构上消除跨用户操纵；宪法 III 明文要求匿名会话/数据只存进程内存并遵守 TTL、不落库，匿名内存 24h 滑动 TTL 零豁免成本即可合规提供匿名反馈体验。三态设值而非 toggle/流水累加消除前后端状态不同步与重复刷票；同值重复提交不刷新 `updated_at` 堵住「连点刷新半衰期时钟」漏洞；指数半衰期（30/60 天精确 50%/25% 衰减）配线性 clamp 到 `[0.6, 1.8]` 既让偏好随时间自然淡化、又永不归零或无限放大，公式透明可解释。模型代表「冲突结论优先覆盖 + 异 `source_kind` 探索保底 + 全量引用只重排不删」保证用户给一方点赞也挤不掉反对结论或小众来源类型，公开 `credibility` 与个人偏好标签分离，防茧房硬约束不被权重突破。`weights=None`/全 1.0 短路 + 可选第二参数省略逐字不变 + 独立 `/api/evidence/priorities` 预览，让 007/008 默认契约、`agent_runtime.py` 与 `/api/chat` 零回归；时间口径准确标注避免 008 basic 搜索缺 `published_date` 回退采集时间后被误读为发布时间。
+
+**被否**：
+- 全站共享权重：做全站聚合/平均信源权重（或按 IP 聚合匿名反馈）——1 个用户或脚本刷赞即可带偏全部用户的展示排序与模型参考，NAT 下按 IP 还会互相污染并涉隐私追踪，违背「我的反馈只影响我自己」与防操纵初衷。
+- 匿名落 SQLite（违反宪法 III）：把匿名访客反馈也写进 SQLite 表跨重启持久化——与宪法 III「匿名会话 MUST 只保存在进程内存并遵守 TTL，不落库、不跨重启保留」字面冲突，需 Complexity Tracking 豁免且隐私收益不匹配；改采进程内存 `_ANON_STORE` + 锁 + 24h 滑动 TTL。
+- 历史流水累加积分：只追加点赞/点踩事件流水按历史次数累加积分（或同值重复提交也刷新时间）——可被反复点击无限刷高权重、改判解释困难；改为每 `(主体, source_key, dimension)` 至多 1 条当前态记录、设值幂等且同值不改 `updated_at`。
+- 改 `/api/evidence` 默认响应或 `agent_runtime.py`：直接在 `GET /api/evidence` 默认响应里替换/删减排好序的引用，或改 `agent_runtime.py` / `routers/chat.py` / `orchestrator.py` 把个性化权重塞进 `/api/chat` 默认 prompt——破坏 007 默认接口断言、冲击机构智能体 prompt 基线与 `/api/chat` 9 字段/两次模型调用不变量；改为 `weights` 可选参数中性短路 + 独立 `priority_citations`/`prompt_text` 预览接口。
+- 黑箱 ML 学习权重：引入机器学习/协同过滤模型或调 LLM 从反馈文本学习权重——不可解释、不可复算、违背默认零 LLM 调用与「不做不可解释的纯黑箱权重自学习」原则，规则参数无法公开核查。
+- 查询词改写凑规则命中率：为提升客观规则命中率在 009 顺手做查询词改写/多 query 扩展——改变搜索召回语义、放大 Tavily 配额消耗，混淆「偏好权重」与「搜索召回」两个独立问题；明确列为非目标留待后续独立评估。
