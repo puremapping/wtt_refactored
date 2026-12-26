@@ -28,10 +28,16 @@ async def recommend(request: Request):
 
     body 可选 city：限定城市（多城隔离，Phase 2c）；缺省 = 全部城市。
     """
-    body = await request.json()
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeError):
+        return JSONResponse({"detail": "请求体必须是 JSON 对象"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"detail": "请求体必须是 JSON 对象"}, status_code=400)
     mot = body.get("motivation") or "探索/新奇"
-    intensity = int(body.get("intensity") or 3)
-    top_k = int(body.get("top_k") or 8)
+    intensity, top_k = rec_svc.normalize_recommend_params(
+        **{key: body[key] for key in ("intensity", "top_k") if key in body}
+    )
     city = body.get("city") or None
 
     items = rec_svc.recommend(mot, intensity, top_k, city=city)

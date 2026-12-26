@@ -24,6 +24,7 @@ from app.core.db import connect
 
 # 强度默认值 / 合法范围（US2 归一化约定：越界截断，非法回落默认）
 DEFAULT_INTENSITY = 3
+DEFAULT_TOP_K = 8
 INTENSITY_MIN = 1
 INTENSITY_MAX = 5
 
@@ -460,8 +461,14 @@ def score_one(item: Scored, motivation: str, intensity: int) -> Scored:
     return item
 
 
-def recommend(motivation: str, intensity: int = 3, top_k: int = 10,
-              city: str = None):
+def normalize_recommend_params(intensity=DEFAULT_INTENSITY,
+                               top_k=DEFAULT_TOP_K) -> tuple[int, int | None]:
+    """缺省沿用 API 的 3/8。显式非法 top_k（包括 null）表示不给出推荐。"""
+    return _normalize_intensity(intensity), _normalize_top_k(top_k)
+
+
+def recommend(motivation: str, intensity: int = DEFAULT_INTENSITY,
+              top_k: int = DEFAULT_TOP_K, city: str = None):
     """主入口：返回按动机排序的景区列表
 
     city：限定城市（Phase 2c）。None/空白 = 全部城市（调试接口用）；
@@ -471,7 +478,7 @@ def recommend(motivation: str, intensity: int = 3, top_k: int = 10,
     city, valid = _normalize_city(city)
     if not valid:
         return []
-    top_k = _normalize_top_k(top_k)
+    intensity, top_k = normalize_recommend_params(intensity, top_k)
     if top_k is None:
         return []
 
