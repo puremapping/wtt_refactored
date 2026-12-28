@@ -219,14 +219,56 @@ def test_anonymous_modify_updates_memory_session(client, tmp_db, monkeypatch):
     r = client.post("/api/itinerary/modify", json={
         "session_id": sid, "action": "remove", "target": target})
     assert r.status_code == 200, r.text
-    new_names = [s["name"] for s in r.json()["stops"]]
+    body = r.json()
+    new_names = [s["name"] for s in body["stops"]]
     assert target not in new_names
+    # T-G4-03：修改响应 city 与生成路径一致，既有字段零删改
+    assert d["city"] and body["city"] == d["city"]
+    assert set(d).issubset(body)
 
     # 3. 关键断言：内存会话里的行程已被更新（BUG-9 修的就是这一步）
     from app.services import conversation as convo
     conv = convo._anon_get(sid)
     assert conv is not None and conv.itinerary
+    assert conv.itinerary["city"] == d["city"]
     assert target not in [s["name"] for s in conv.itinerary["stops"]]
+
+
+def test_modify_city_from_effective_itinerary_not_profile(client, seed_beijing, monkeypatch):
+    """T-G4-03：city 取自被修改的有效行程，不借画像里未确认的目的地"""
+    from app.services import conversation as convo
+    from app.services import narrative as nar_svc
+
+    monkeypatch.setattr(nar_svc, "narrate", lambda d, m, **kw: "（测试叙述）")
+    monkeypatch.setattr(nar_svc, "assess", lambda d, **kw: {
+        "intensity": "中", "strength": "", "suggestion": ""})
+
+    r = client.post("/api/itinerary", json={"hours": 4})
+    assert r.status_code == 200, r.text
+    gen = r.json()
+    sid = gen["session_id"]
+    assert gen["city"] == "北京"
+
+    # 画像 destination 改成未核实的「成都」，但有效行程 city 仍是「北京」
+    conv = convo._anon_get(sid)
+    conv.profile["destination"] = "成都"
+    convo._anon_put(conv)
+
+    r = client.post("/api/itinerary/modify", json={
+        "session_id": sid, "action": "reorder"})
+    assert r.status_code == 200, r.text
+    assert r.json()["city"] == gen["city"] == "北京"
+
+    # 旧行程缺 city 字段时保持空串，不回退借用画像 destination
+    conv = convo._anon_get(sid)
+    conv.itinerary.pop("city", None)
+    conv.profile["destination"] = "北京"
+    convo._anon_put(conv)
+
+    r = client.post("/api/itinerary/modify", json={
+        "session_id": sid, "action": "reorder"})
+    assert r.status_code == 200, r.text
+    assert r.json()["city"] == ""
 
 
 # ── 只读接口 ──

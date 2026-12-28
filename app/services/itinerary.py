@@ -304,6 +304,16 @@ def apply_modification(itinerary_dict, action, target=None, candidates=None,
     if not stops:
         return None
 
+    # city 只取本次修改所基于的有效行程自身的 city（生成路径写入），
+    # 不借用用户画像 destination 或未确认的猜测城市；缺失时保持空串以便前端安全降级。
+    raw_city = cur.get("city")
+    city = raw_city.strip() if isinstance(raw_city, str) else ""
+
+    def _result(pool):
+        d = build_itinerary(pool, motivation, hours).to_dict()
+        d["city"] = city
+        return d
+
     # 把当前站点转成 cand 元组形式，便于复用构建逻辑
     def to_tuple(s):
         return (s["name"], s.get("level", ""), s.get("district", ""),
@@ -320,10 +330,10 @@ def apply_modification(itinerary_dict, action, target=None, candidates=None,
         pool = [c for c in (candidates or []) if c[0] not in excl]
         if not pool:
             return None
-        return build_itinerary(pool, motivation, hours).to_dict()
+        return _result(pool)
 
     if action == "reorder":
-        return build_itinerary(base, motivation, hours).to_dict()
+        return _result(base)
 
     if action == "add":
         # ⚠️ BUG-12 修复：add 不需要 target（工具定义明说「add 时省略」），
@@ -334,7 +344,7 @@ def apply_modification(itinerary_dict, action, target=None, candidates=None,
         if not cand_pool:
             return None
         pool = base + [cand_pool[0]]
-        return build_itinerary(pool, motivation, hours).to_dict()
+        return _result(pool)
 
     if not target:
         return None
@@ -343,7 +353,7 @@ def apply_modification(itinerary_dict, action, target=None, candidates=None,
         pool = [c for c in base if c[0] != target]
         if len(pool) < 2:
             return None
-        return build_itinerary(pool, motivation, hours).to_dict()
+        return _result(pool)
 
     if action == "replace":
         # 从候选里找一个「同区优先、未在行程中」的替换
@@ -360,7 +370,7 @@ def apply_modification(itinerary_dict, action, target=None, candidates=None,
         else:
             pick = cand_pool[0]
         pool = [c if c[0] != target else pick for c in base]
-        return build_itinerary(pool, motivation, hours).to_dict()
+        return _result(pool)
 
     return None
 

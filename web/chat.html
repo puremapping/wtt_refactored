@@ -7,11 +7,13 @@
 <link rel="stylesheet" href="/src/style.css">
 <link rel="stylesheet" href="/src/known-info.css">
 <link rel="stylesheet" href="/src/evidence.css">
+<link rel="stylesheet" href="/src/g4.css">
 </head>
 <body class="planner">
 
 <header class="top">
   <div class="brand">
+    <svg class="g4-mark" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 20C4 10 11 3 20 3s16 7 16 17c0 8-10 15-16 18-6-3-16-10-16-18" fill="#0b655a"/><circle cx="24.5" cy="12" r="3.3" fill="#ffdb8c"/><path d="m8 23 8-11 6 8 4-4 6 7H8Z" fill="#fff"/><path d="M13 26c2-1 5-.4 7 .3 2 .8 5 1.5 8-.3M16 29.7c2-.4 4 1.5 8 .4" fill="none" stroke="#f9f9e8" stroke-width="1.7" stroke-linecap="round"/></svg>
     <span class="logo">Where to Travel</span>
     <span class="tagline">不只告诉你「去哪」，先帮你搞清楚「为什么去」</span>
   </div>
@@ -35,11 +37,19 @@
     <div id="service-note" class="hidden" role="status">
       <span></span> <a href="/">浏览精选路线</a>
     </div>
-    <div id="messages" class="messages"></div>
+    <div class="g4-feed" id="messages">
+      <div id="welcome">
+        <img src="/src/art/beihai.webp" alt="" />
+        <div><span>行程助手</span><h1>留半天，慢慢逛</h1></div>
+        <a href="/">发现页插画 · 北海</a>
+      </div>
+      <div id="conversation-list" class="messages"></div>
+    </div>
+    <div id="g4-status" class="g4-status" role="status"></div>
 
     <div class="composer">
       <textarea id="input" rows="1"
-        placeholder="说说你这次想怎么过……（Enter 发送，Shift+Enter 换行）"></textarea>
+        aria-label="说说你的旅行计划" placeholder="说说你想怎么过…" title="Enter 发送，Shift+Enter 换行"></textarea>
       <button id="btn-send" class="primary">发送</button>
     </div>
 
@@ -54,6 +64,35 @@
 
   <!-- 右栏：已获知信息清单 + 画像 + 行程 -->
   <aside class="side-pane" id="trip">
+    <div id="result-block" class="side-block hidden">
+      <div class="g4-between"><h2 tabindex="-1" id="g4-title">今日行程</h2>
+        <button class="small ghost" id="g4-show-known">已知清单</button></div>
+      <div id="g4-stale" hidden></div>
+      <div id="g4-route">
+        <button id="g4-skip" class="ghost">跳到时间线</button>
+        <div id="map" class="map" role="region" aria-label="站点相对位置示意"></div>
+        <div class="g4-map-tools" hidden>
+          <button data-gesture aria-pressed="false">操作地图</button>
+          <button data-fit>全览</button>
+          <button data-plus aria-label="放大地图">＋</button>
+          <button data-minus aria-label="缩小地图">−</button>
+        </div>
+        <div class="g4-nearby" hidden></div>
+        <div class="g4-between">
+          <p aria-live="polite" class="g4-map-note"></p>
+          <button id="g4-return" class="ghost small" hidden></button>
+        </div>
+        <details class="g4-note">
+          <summary>Leaflet · 许可说明</summary>
+          <div id="g4-legal"></div>
+        </details>
+      </div>
+      <div class="g4-between"><h3 tabindex="-1" id="g4-list-title">行程时间线</h3><span id="g4-total" class="g4-note"></span></div>
+      <div id="timeline" class="g4-timeline"></div>
+      <div id="narrative" class="narrative"></div>
+      <div id="assessment" class="assessment"></div>
+      <button id="btn-share" class="primary full share-btn">分享这条行程</button>
+    </div>
     <div class="side-block known-info-block">
       <h3>已获知信息清单</h3>
       <div id="known-info-summary" class="ki-summary"></div>
@@ -63,32 +102,23 @@
       <div id="known-info-error" class="ki-error hidden" role="alert"></div>
     </div>
 
-    <div class="side-block evidence-block">
-      <h3>来源与交叉验证</h3>
+    <details class="side-block evidence-block" open>
+      <summary>来源与交叉验证</summary>
       <div id="source-evidence-panel" class="source-evidence-panel">
         <div class="empty">暂无来源记录</div>
       </div>
-    </div>
+    </details>
 
-    <div class="side-block">
-      <h3>我了解到的</h3>
+    <details class="side-block" open>
+      <summary>我了解到的</summary>
       <div id="profile" class="profile">
         <div class="empty">还没开始聊</div>
       </div>
-    </div>
+    </details>
 
     <div id="cta-block" class="side-block hidden">
       <button id="btn-itinerary" class="primary full">看行程</button>
       <p class="hint-small">随时可以继续聊，聊得越细行程越准</p>
-    </div>
-
-    <div id="result-block" class="side-block hidden">
-      <h3>行程</h3>
-      <div id="narrative" class="narrative"></div>
-      <div id="assessment" class="assessment"></div>
-      <div id="timeline" class="timeline"></div>
-      <div id="map" class="map"></div>
-      <button id="btn-share" class="primary full share-btn">📤 分享这条行程</button>
     </div>
   </aside>
 
@@ -107,13 +137,10 @@
   </div>
 </div>
 
-<div id="loading" class="loading hidden">
+<div id="loading" class="loading hidden" role="status">
   <div class="spinner"></div>
   <span id="loading-text">正在思考……</span>
 </div>
-
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <!-- 历史会话抽屉 -->
 <div id="history-drawer" class="drawer hidden">

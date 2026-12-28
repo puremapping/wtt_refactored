@@ -36,6 +36,7 @@ from wtt_core.profile import (
 from app.services.conversation.known_info import build_known_info_view
 from app.services.conversation.models import VOID_KEY
 from app.services.conversation.profile import (
+    CONFIRMED_PRIMARY_KEY,
     _is_ready,
     _merge_profile,
     _norm_hours,
@@ -438,6 +439,15 @@ def apply_profile_corrections(conv, batch) -> dict:
     new_profile = dict(conv.profile)
     for field in clears:
         new_profile.pop(field, None)
+    # 主动机确认锚点：用户 replace 写入/更新锚点，clear 清除锚点；
+    # 先写入锚点再合并，使用户本次确认的新值不被旧锚点拦截。
+    for op_dict in ops:
+        if op_dict.get("field") != "primary":
+            continue
+        if op_dict.get("op") == "replace":
+            new_profile[CONFIRMED_PRIMARY_KEY] = merge["primary"]
+        elif op_dict.get("op") == "clear":
+            new_profile.pop(CONFIRMED_PRIMARY_KEY, None)
     new_profile = _merge_profile(new_profile, merge)
     # 派生 summary 由旧画像生成，结构化事实一经用户纠正即失效；
     # 直接 pop 失效（不在纠正端点调 LLM 重算），由后续聊天轮重新抽取。

@@ -199,6 +199,59 @@ def test_apply_regenerate_empty_pool_fails_explicitly():
     assert new is None
 
 
+@pytest.mark.parametrize("city", ["北京", "成都"])
+def test_apply_modification_preserves_itinerary_city_all_actions(city):
+    """T-G4-03：各修改动作对称补齐 city（取有效行程自身 city），既有字段不删改"""
+    cur = {**_existing_itin(), "city": city}
+    target = cur["stops"][0]["name"]
+    regen_pool = CANDS + [
+        cand("替代景点A", 116.40, 39.91),
+        cand("替代景点B", 116.41, 39.92),
+        cand("替代景点C", 116.42, 39.93),
+        cand("替代景点D", 116.43, 39.94),
+    ]
+    extra_pool = CANDS + [cand("备选景点", 116.40, 39.91)]
+    cases = [
+        ("remove", target, None),
+        ("replace", target, extra_pool),
+        ("add", None, extra_pool),
+        ("reorder", None, None),
+        ("regenerate", None, regen_pool),
+    ]
+    original_fields = {
+        "motivation", "hours", "stops", "total_distance_km", "risks", "alternatives",
+    }
+    for action, tgt, pool in cases:
+        new = itin.apply_modification(
+            cur, action, target=tgt, candidates=pool,
+            motivation="成就/完成", hours=8)
+        assert new is not None, action
+        assert new["city"] == city, action
+        assert set(new) == original_fields | {"city"}, action
+        assert new["motivation"] == cur["motivation"]
+        assert new["hours"] == cur["hours"]
+        assert all("city" not in s for s in new["stops"])
+        if action == "reorder":
+            assert [s["name"] for s in new["stops"]] == [
+                s["name"] for s in cur["stops"]]
+
+
+@pytest.mark.parametrize("bad_city", [None, "", "   ", 123])
+def test_apply_modification_unreliable_city_degrades_to_empty(bad_city):
+    """无可靠 city 上下文时返回空串，不借 profile / destination 猜测"""
+    cur = {
+        **_existing_itin(), "city": bad_city,
+        "destination": "成都", "profile": {"destination": "成都"},
+    }
+    new = itin.apply_modification(cur, "reorder", motivation="成就/完成", hours=8)
+    assert new is not None and new["city"] == ""
+
+    legacy = _existing_itin()
+    legacy["profile"] = {"destination": "成都"}
+    new2 = itin.apply_modification(legacy, "reorder", motivation="成就/完成", hours=8)
+    assert new2 is not None and new2["city"] == ""
+
+
 def test_regen_exclude_plumbing():
     """BUG-2 修复回归：行程管线的排除列表推导"""
     from app.services.itinerary_flow import regen_exclude

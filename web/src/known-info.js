@@ -257,6 +257,8 @@ export function createController(opts) {
     busy: false,
   };
 
+  let generation = 0;
+  let expired = false;
   function getState() {
     return {
       sessionId: state.sessionId,
@@ -268,7 +270,7 @@ export function createController(opts) {
       turn: state.turn,
       draft: state.draft,
       error: state.error,
-      busy: state.busy,
+      busy: state.busy, expired,
       empty: state.view.empty && state.view.groups.length === 0,
     };
   }
@@ -301,12 +303,17 @@ export function createController(opts) {
 
   function load(sid) {
     const id = toText(sid || state.sessionId).trim();
-    if (!id) return Promise.resolve(null);
+    if (!id || state.busy) return Promise.resolve(null);
     state.sessionId = id;
-    return fetchImpl(endpoint(KNOWN_INFO_PATH, id), { credentials: 'include' })
+    const version = ++generation;
+    return fetchImpl(endpoint(KNOWN_INFO_PATH, id), {
+      credentials: 'include', signal: AbortSignal.timeout?.(10000),
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!data || typeof data !== 'object') return null;
+        if (version !== generation || !Array.isArray(data?.groups) || !Array.isArray(data.missing) ||
+            (data.session_id && data.session_id !== id)) return null;
+        expired = false;
         state.view = normalizeView(data);
         if (typeof data.summary === 'string') state.summary = data.summary;
         if (typeof data.ready === 'boolean') state.ready = data.ready;
@@ -318,9 +325,12 @@ export function createController(opts) {
   }
 
   function refreshFromChat(payload) {
+    if (state.busy) return Promise.resolve(null);
+    generation++;
     const d = payload || {};
     if (d.session_id) state.sessionId = d.session_id;
-    if (d.known_info && typeof d.known_info === 'object') {
+    if (Array.isArray(d.known_info?.groups) && Array.isArray(d.known_info.missing)) {
+      expired = false;
       state.view = normalizeView(d.known_info);
       if (d.profile && typeof d.profile === 'object') state.profile = d.profile;
       if (typeof d.summary === 'string') state.summary = d.summary;
@@ -331,7 +341,10 @@ export function createController(opts) {
       return Promise.resolve(state.view);
     }
     if (!state.sessionId) return Promise.resolve(null);
-    return load(state.sessionId).then((view) => {
+    const pending = load(state.sessionId);
+    const version = generation;
+    return pending.then((view) => {
+      if (version !== generation) return null;
       if (view) {
         // GET 成功才一次性对齐整组状态，不混显新旧 ready/turn 与 groups/missing
         if (d.profile && typeof d.profile === 'object') state.profile = d.profile;
@@ -346,17 +359,20 @@ export function createController(opts) {
       setError('清单暂时读不出来，已保留上次完整显示（当前显示未改动）');
       return null;
     }, () => {
+      if (version !== generation) return null;
       setError('清单暂时读不出来，已保留上次完整显示（当前显示未改动）');
       return null;
     });
   }
 
   function submit(ops) {
+    if (state.busy || expired || o.blocked?.()) return Promise.resolve(null);
     const built = buildCorrectionBatch(state.sessionId, ops);
     if (built.error) {
       setError(built.error);
       return Promise.resolve(null);
     }
+    const version = ++generation;
     state.busy = true;
     emit();
     return fetchImpl(endpoint(CORRECTIONS_PATH, state.sessionId), {
@@ -364,13 +380,21 @@ export function createController(opts) {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(built.batch),
+      signal: AbortSignal.timeout?.(15000),
     }).then((res) => res.json().catch(() => ({})).then((body) => {
+      if (version !== generation) return null;
       if (!res.ok) {
         // 失败：仅给可读提示，已展示画像与清单保持原样，草稿值已同步保留
+        expired = res.status === 403 || res.status === 404;
         setError(describeError(res.status, body));
         return null;
       }
-      const next = applyCorrectionResult(getState(), body);
+      const info = body?.known_info;
+      const complete = body?.session_id === state.sessionId &&
+        Array.isArray(info?.groups) && Array.isArray(info?.missing) &&
+        typeof info.ready === 'boolean' && Number.isInteger(info.turn) &&
+        typeof body.ready === 'boolean' && info.turn === body.turn;
+      const next = complete ? applyCorrectionResult(getState(), body) : null;
       if (!next) {
         setError('服务端没有返回最新清单，当前显示未改动');
         return null;
@@ -383,11 +407,14 @@ export function createController(opts) {
       state.draft = null;
       state.error = '';
       emit();
+      o.onCorrected?.(getState());
       return body;
     })).catch(() => {
-      setError('网络开小差了，这次修改没保存，当前显示未改动');
+      if (version !== generation) return null;
+      setError('暂时无法确认修改结果，请先核对清单。当前显示未改动');
       return null;
     }).then((result) => {
+      if (version !== generation) return null;
       state.busy = false;
       emit();
       return result;
@@ -395,6 +422,8 @@ export function createController(opts) {
   }
 
   function reset() {
+    generation++;
+    expired = false;
     state.sessionId = null;
     state.view = normalizeView(null);
     state.profile = null;
@@ -424,8 +453,11 @@ export function createPanel(dom, opts) {
   const ctrl = createController({
     sessionId: o.sessionId || null,
     fetchImpl: o.fetchImpl || defaultFetch(),
+    onCorrected: o.onCorrected,
+    blocked: o.blocked,
     onRender: (state) => {
       box.innerHTML = renderPanelMarkup(state);
+      o.onState?.(state);
       if (errBox) {
         errBox.textContent = state.error || '';
         if (state.error) errBox.classList.remove('hidden');

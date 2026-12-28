@@ -7,7 +7,7 @@
 }
 
 .me-card {
-  background: #fff;
+  background: var(--card);
   border-radius: 12px;
   padding: 20px 22px;
   margin-bottom: 16px;
@@ -23,7 +23,7 @@
 .avatar {
   width: 64px; height: 64px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #eef3ff, #f5f0ff);
+  background: linear-gradient(135deg, var(--card-2), var(--line));
   display: flex; align-items: center; justify-content: center;
   font-size: 28px;
   overflow: hidden;
@@ -37,55 +37,55 @@
 .me-tabs {
   display: flex; gap: 24px;
   margin: 8px 0 16px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--line);
 }
 .me-tab {
   background: none; border: none;
   padding: 10px 0; font-size: 15px;
-  color: #888; cursor: pointer;
+  color: var(--fg-mute); cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 .me-tab.active {
-  color: #1a1a1a; font-weight: 600;
-  border-bottom-color: #1a1a1a;
+  color: var(--fg); font-weight: 600;
+  border-bottom-color: var(--accent);
 }
 
 .pane { min-height: 200px; }
 
 /* 回忆卡片 */
 .memory-card {
-  background: #fff;
+  background: var(--card);
   border-radius: 12px;
   padding: 16px 18px;
   margin-bottom: 12px;
   box-shadow: 0 1px 3px rgba(0,0,0,.05);
-  border-left: 3px solid #4c8dff;
+  border-left: 3px solid var(--accent);
 }
 .mem-head {
   display: flex; justify-content: space-between;
   align-items: center; margin-bottom: 6px;
 }
 .mem-head b { font-size: 15px; }
-.mem-stat { font-size: 12px; color: #4c8dff; margin-bottom: 8px; }
+.mem-stat { font-size: 12px; color: var(--accent); margin-bottom: 8px; }
 .mem-text {
-  font-size: 14px; color: #555; line-height: 1.6;
+  font-size: 14px; color: var(--fg-dim); line-height: 1.6;
   margin: 0 0 8px;
 }
-.mem-foot { font-size: 11px; color: #bbb; }
+.mem-foot { font-size: 11px; color: var(--fg-mute); }
 
 /* 消息 */
 .msg-item {
   display: flex; align-items: center; gap: 10px;
   padding: 12px 14px;
-  background: #fff;
+  background: var(--card);
   border-radius: 10px;
   margin-bottom: 8px;
   font-size: 14px;
 }
-.msg-item.unread { background: #f5f9ff; }
+.msg-item.unread { background: var(--card-2); }
 .msg-type {
   font-size: 11px; padding: 2px 8px;
-  background: #eef3ff; color: #4c8dff;
+  background: var(--card-2); color: var(--accent);
   border-radius: 8px; flex-shrink: 0;
 }
 .msg-content { flex: 1; }
@@ -96,35 +96,35 @@
 }
 .field span {
   display: block; font-size: 13px;
-  color: #777; margin-bottom: 5px;
+  color: var(--fg-mute); margin-bottom: 5px;
 }
 .field input, .field textarea {
   width: 100%; box-sizing: border-box;
   padding: 9px 12px;
-  border: 1px solid #e0e0e0; border-radius: 8px;
+  border: 1px solid var(--fg-mute); border-radius: 8px;
   font-size: 14px; outline: none;
   font-family: inherit;
 }
 .field input:focus, .field textarea:focus {
-  border-color: #4c8dff;
+  border-color: var(--focus);
 }
 
 .empty-state {
   text-align: center;
   padding: 50px 20px;
-  color: #999;
+  color: var(--fg-mute);
   font-size: 14px;
   line-height: 1.9;
 }
-.empty-state a { color: #4c8dff; }
+.empty-state a { color: var(--accent); }
 
 .del-btn {
   background: none; border: none;
-  color: #bbb; font-size: 12px; cursor: pointer;
+  color: var(--fg-mute); font-size: 12px; cursor: pointer;
 }
-.del-btn:hover { color: #e5484d; }
+.del-btn:hover { color: var(--danger); }
 
 hr {
-  border: none; border-top: 1px solid #f0f0f0;
+  border: none; border-top: 1px solid var(--line);
   margin: 18px 0;
 }
