@@ -85,15 +85,23 @@ def _norm_hours(h):
     return iv if 1 <= iv <= 12 else None
 
 
+# 用户经清单确认的主动机锚点（内部 `_` 键，存于 conv.profile 随会话持久化；
+# public_profile / profile_summary / known_info / prompt 均自动剔除 `_` 键）
+CONFIRMED_PRIMARY_KEY = "_confirmed_primary"
+
+
 def _merge_profile(old: dict, new: dict) -> dict:
     """合并画像
 
     规则：
       - 标量字段：新值覆盖旧值
+      - `primary`：若 `old` 含用户确认锚点 `CONFIRMED_PRIMARY_KEY`，模型抽取的
+        不同值不覆盖已确认值（锚点本身不接受 `new` 写入，仅由清单纠正维护）
       - `xxx_remove`：从 xxx 列表里删掉这些项（新增于 v0.3）
       - 其他列表：去重累加
     """
     out = dict(old or {})
+    anchor = out.get(CONFIRMED_PRIMARY_KEY)
 
     # ① 先处理删除指令 —— 必须在累加之前，否则刚加的又被删
     for k, v in (new or {}).items():
@@ -108,7 +116,7 @@ def _merge_profile(old: dict, new: dict) -> dict:
 
     # ② 再处理常规字段
     for k, v in (new or {}).items():
-        if k.endswith("_remove"):
+        if k.endswith("_remove") or k == CONFIRMED_PRIMARY_KEY:
             continue
         if v is None or v == "" or v == []:
             continue
@@ -132,7 +140,10 @@ def _merge_profile(old: dict, new: dict) -> dict:
         elif k == "primary":
             # 校验：必须是七类之一，否则忽略（防止模型自造分类）
             if v in MOTIVATIONS:
-                out[k] = v
+                if anchor in MOTIVATIONS and anchor != v:
+                    out[k] = anchor
+                else:
+                    out[k] = v
         else:
             out[k] = v
     return out

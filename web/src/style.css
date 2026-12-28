@@ -1,16 +1,18 @@
 :root {
-  --bg: #0f1115;
-  --card: #181b22;
-  --card-2: #1f232b;
-  --line: #2a2f3a;
-  --fg: #e8eaed;
-  --fg-dim: #9aa1ad;
-  --fg-mute: #6b7280;
-  --accent: #4c8dff;
-  --accent-2: #2f6fe0;
-  --ok: #3ecf8e;
-  --warn: #f5a623;
-  --danger: #ef5350;
+  --bg: #FBF9F3;
+  --card: #FFFFFF;
+  --card-2: #EDF3ED;
+  --line: #D6E1D9;
+  --fg: #163E3B;
+  --fg-dim: #475E57;
+  --fg-mute: #596B63;
+  --muted: var(--fg-mute);
+  --accent: #0B655A;
+  --accent-2: #163E3B;
+  --ok: #177249;
+  --warn: #9A5807;
+  --danger: #B93232;
+  --focus: #2159A6;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -99,11 +101,11 @@ body {
 .msg-src .src-team { opacity: .65; }
 
 /* 文旅局智能体：用强调色，表示这是「官方口径」 */
-.msg-src.src-builtin .src-name { color: #2f7a45; }
-.msg-src.src-external .src-name { color: #a8632b; }
+.msg-src.src-builtin .src-name { color: var(--ok); }
+.msg-src.src-external .src-name { color: var(--warn); }
 
 /* 平台自己的引擎：灰一点，不高亮 */
-.msg-src.src-local .src-name { color: var(--muted, #999); }
+.msg-src.src-local .src-name { color: var(--muted); }
 
 .bubble {
   max-width: 100%;
@@ -268,7 +270,7 @@ button.st {
 .narrative {
   font-size: 14px;
   line-height: 1.85;
-  color: #d6dae1;
+  color: var(--fg);
   white-space: pre-wrap;
 }
 .assessment {
@@ -335,8 +337,8 @@ button.st {
   border: 1px solid var(--line);
   color: var(--fg-mute);
 }
-.badge.crowd-high { color: var(--danger); border-color: rgba(239,83,80,.4); }
-.badge.crowd-low { color: var(--ok); border-color: rgba(62,207,142,.4); }
+.badge.crowd-high { color: var(--danger); border-color: rgb(185 50 50 / 40%); }
+.badge.crowd-low { color: var(--ok); border-color: rgb(23 114 73 / 40%); }
 
 /* 地图 */
 .map {
@@ -350,7 +352,7 @@ button.st {
 /* ── 加载遮罩 ── */
 .loading {
   position: fixed; inset: 0;
-  background: rgba(15,17,21,.8);
+  background: rgb(251 249 243 / 80%);
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   gap: 14px; z-index: 999;
@@ -410,51 +412,51 @@ button.st {
 
 .user-box {
   display: flex; align-items: center; gap: 8px;
-  font-size: 13px; color: #555;
+  font-size: 13px; color: var(--fg-mute);
 }
-.user-box a { color: #4c8dff; text-decoration: none; }
+.user-box a { color: var(--accent); text-decoration: none; }
 .user-box a:hover { text-decoration: underline; }
 .user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis;
              white-space: nowrap; }
 
-.hint-bubble { background: #f0f7ff; border-left: 3px solid #4c8dff; }
-.hint-bubble a { color: #4c8dff; font-weight: 600; }
+.hint-bubble { background: var(--card-2); border-left: 3px solid var(--accent); }
+.hint-bubble a { color: var(--accent); font-weight: 600; }
 
 /* 弹窗 */
 .modal {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, .38);
+  position: fixed; inset: 0; background: rgb(22 62 59 / 38%);
   display: flex; align-items: center; justify-content: center; z-index: 1000;
 }
 .modal-card {
-  background: #fff; border-radius: 12px; padding: 26px 26px 20px;
+  background: var(--card); border-radius: 12px; padding: 26px 26px 20px;
   width: 340px; max-width: 90vw; position: relative;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, .18);
+  box-shadow: 0 12px 40px rgb(22 62 59 / 18%);
 }
 .modal-card h3 { margin: 0 0 6px; font-size: 18px; }
-.modal-hint { font-size: 13px; color: #777; margin: 0 0 16px; }
+.modal-hint { font-size: 13px; color: var(--fg-mute); margin: 0 0 16px; }
 .modal-card input {
   width: 100%; box-sizing: border-box; padding: 10px 12px; margin-bottom: 10px;
-  border: 1px solid #ddd; border-radius: 8px; font-size: 14px;
+  border: 1px solid var(--fg-mute); border-radius: 8px; font-size: 14px;
 }
-.modal-card input:focus { outline: none; border-color: #4c8dff; }
+.modal-card input:focus { outline: none; border-color: var(--focus); }
 .modal-close {
   position: absolute; top: 12px; right: 14px; background: none; border: none;
-  font-size: 22px; line-height: 1; color: #aaa; cursor: pointer; padding: 2px 6px;
+  font-size: 22px; line-height: 1; color: var(--fg-mute); cursor: pointer; padding: 2px 6px;
 }
-.modal-close:hover { color: #333; }
+.modal-close:hover { color: var(--fg); }
 .modal-foot { text-align: center; margin-top: 12px; font-size: 13px; }
-.modal-foot a { color: #4c8dff; text-decoration: none; }
-.auth-error { color: #b91c1c; font-size: 13px; min-height: 18px; margin-bottom: 8px; }
+.modal-foot a { color: var(--accent); text-decoration: none; }
+.auth-error { color: var(--danger); font-size: 13px; min-height: 18px; margin-bottom: 8px; }
 
 /* 历史抽屉 */
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: 340px; max-width: 88vw;
-  background: #fff; box-shadow: -4px 0 24px rgba(0, 0, 0, .12);
+  background: var(--card); box-shadow: -4px 0 24px rgb(22 62 59 / 12%);
   z-index: 999; display: flex; flex-direction: column;
 }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 16px 18px; border-bottom: 1px solid #eee;
+  padding: 16px 18px; border-bottom: 1px solid var(--line);
 }
 .drawer-head .modal-close { position: static; }
 .history-list { overflow-y: auto; padding: 8px; flex: 1; }
@@ -462,30 +464,30 @@ button.st {
   display: flex; align-items: center; gap: 8px; padding: 11px 12px;
   border-radius: 8px; cursor: pointer;
 }
-.history-item:hover { background: #f6f9ff; }
+.history-item:hover { background: var(--card-2); }
 .hi-main { flex: 1; min-width: 0; }
 .hi-motiv { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
-.hi-meta { font-size: 12px; color: #888; }
+.hi-meta { font-size: 12px; color: var(--fg-mute); }
 .hi-del {
-  background: none; border: none; color: #ccc; font-size: 18px;
+  background: none; border: none; color: var(--fg-mute); font-size: 18px;
   cursor: pointer; padding: 0 4px; line-height: 1;
 }
-.hi-del:hover { color: #b91c1c; }
+.hi-del:hover { color: var(--danger); }
 
 /* ─── 顶栏导航与身份徽标 ─── */
 
 .nav-link {
-  font-size: 13px; color: #4c8dff; text-decoration: none;
-  padding: 4px 10px; border: 1px solid #dce8ff; border-radius: 14px;
+  font-size: 13px; color: var(--accent); text-decoration: none;
+  padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px;
 }
-.nav-link:hover { background: #f5f9ff; }
+.nav-link:hover { background: var(--card-2); }
 
 .role-badge {
   font-size: 11px; padding: 2px 8px;
-  background: linear-gradient(135deg,#4c8dff,#7b5cff);
-  color: #fff; border-radius: 8px; margin-right: 6px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--card); border-radius: 8px; margin-right: 6px;
 }
-.org-name { font-size: 12px; color: #777; margin-right: 6px; }
+.org-name { font-size: 12px; color: var(--fg-mute); margin-right: 6px; }
 
 .share-btn { margin-top: 14px; }
 .full { width: 100%; }
@@ -494,30 +496,17 @@ button.st {
 .modal-card input, .modal-card textarea {
   width: 100%; box-sizing: border-box;
   padding: 10px 12px; margin-bottom: 10px;
-  border: 1px solid #e0e3ea; border-radius: 8px;
+  border: 1px solid var(--fg-mute); border-radius: 8px;
   font-size: 14px; outline: none; font-family: inherit;
-  background: #fafbfc;
+  background: var(--card);
 }
 .modal-card input:focus, .modal-card textarea:focus {
-  background: #fff; border-color: #4c8dff;
+  background: var(--card); border-color: var(--focus);
 }
 
 
 /* 与发现页共用纸色和深绿，只影响行程助手。 */
 .planner {
-  --bg: #fbf9f3;
-  --card: white;
-  --card-2: #edf3ed;
-  --line: #d6e1d9;
-  --fg: #163e3b;
-  --fg-dim: #475e57;
-  --fg-mute: #64756e;
-  --muted: var(--fg-mute);
-  --accent: #0b655a;
-  --accent-2: #163e3b;
-  --ok: #177249;
-  --warn: #9a5807;
-  --danger: #b93232;
   height: 100dvh;
 }
 .planner .logo { font: bold 21px Georgia, serif; color: var(--accent-2); }
@@ -526,7 +515,7 @@ button.st {
 .planner .nav-link { border-color: var(--line); }
 .planner .top, .planner .header-right { gap: 10px; flex-wrap: wrap; }
 .planner .header-right { white-space: nowrap; }
-.planner .loading { background: #fbf9f3e6; }
+.planner .loading { background: var(--bg); }
 .planner .side-pane { min-width: 0; }
 .planner .side-block { flex: none; overflow-wrap: anywhere; }
 .planner .composer { padding-bottom: 16px; }

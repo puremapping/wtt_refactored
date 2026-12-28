@@ -35,9 +35,9 @@
 .ltm-cand {
   padding: 10px 12px;
   margin-bottom: 10px;
-  border: 1px solid #e6e6e6;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--card);
 }
 
 .ltm-item-head {
@@ -57,8 +57,8 @@
   padding: 1px 6px;
   font-size: 12px;
   border-radius: 4px;
-  background: #eef4ff;
-  color: #3457b2;
+  background: var(--card-2);
+  color: var(--accent);
 }
 
 .ltm-meta {
@@ -79,23 +79,23 @@
   flex: 1 1 220px;
   min-width: 140px;
   padding: 5px 8px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--fg-mute);
   border-radius: 6px;
 }
 
 .ltm-actions button {
   padding: 5px 10px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--fg-mute);
   border-radius: 6px;
-  background: #fafafa;
+  background: var(--card-2);
   cursor: pointer;
 }
 
 .ltm-actions button[data-cand-act="confirm"],
 .ltm-actions button[data-mem-edit] {
-  border-color: #2f6fed;
-  color: #2f6fed;
-  background: #f5f8ff;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--card-2);
 }
 
 .ltm-empty {
@@ -106,5 +106,5 @@
 .ltm-clear-row {
   margin-top: 16px;
   padding-top: 12px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--line);
 }

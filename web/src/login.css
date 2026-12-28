@@ -2,7 +2,7 @@
 
 .login-body {
   margin: 0;
-  background: #f6f8fb;
+  background: var(--bg);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
                "Microsoft YaHei", sans-serif;
   min-height: 100vh;
@@ -13,7 +13,7 @@
   min-height: 100vh;
   max-width: 1000px;
   margin: 0 auto;
-  background: #fff;
+  background: var(--card);
   box-shadow: 0 0 60px rgba(0,0,0,.05);
 }
 
@@ -21,15 +21,15 @@
 .login-side {
   flex: 1;
   padding: 60px 44px;
-  background: linear-gradient(160deg, #4c8dff 0%, #7b5cff 100%);
-  color: #fff;
+  background: linear-gradient(160deg, #0B655A 0%, #163E3B 100%);
+  color: var(--card);
   display: flex;
   flex-direction: column;
   justify-content: center;
 }
 .login-logo {
   font-size: 24px; font-weight: 700;
-  color: #fff; text-decoration: none;
+  color: var(--card); text-decoration: none;
   margin-bottom: 22px;
 }
 .login-slogan {
@@ -53,57 +53,57 @@
   justify-content: center;
 }
 .login-main h1 {
-  margin: 0 0 22px; font-size: 24px; color: #1a1a1a;
+  margin: 0 0 22px; font-size: 24px; color: var(--fg);
 }
 
 /* 身份选择 */
 .role-picker { margin-bottom: 20px; }
 .role-label {
-  font-size: 13px; color: #777; margin-bottom: 9px;
+  font-size: 13px; color: var(--fg-mute); margin-bottom: 9px;
 }
 .role-opts { display: flex; gap: 12px; }
 .role-opt {
   flex: 1;
   padding: 14px 12px;
-  border: 1.5px solid #e6e8ee;
+  border: 1.5px solid var(--fg-mute);
   border-radius: 11px;
-  background: #fff;
+  background: var(--card);
   cursor: pointer;
   text-align: left;
   transition: all .15s;
 }
-.role-opt:hover { border-color: #c4d5ff; }
+.role-opt:hover { border-color: var(--accent); }
 .role-opt.active {
-  border-color: #4c8dff;
-  background: #f5f9ff;
+  border-color: var(--accent);
+  background: var(--card-2);
 }
 .role-ico { font-size: 20px; display: block; margin-bottom: 5px; }
 .role-name {
-  font-size: 14px; font-weight: 600; color: #1a1a1a;
+  font-size: 14px; font-weight: 600; color: var(--fg);
   display: block; margin-bottom: 3px;
 }
-.role-desc { font-size: 12px; color: #888; }
+.role-desc { font-size: 12px; color: var(--fg-mute); }
 
 /* 表单字段 */
 .fld { display: block; margin-bottom: 14px; }
 .fld span {
-  display: block; font-size: 13px; color: #666;
+  display: block; font-size: 13px; color: var(--fg-mute);
   margin-bottom: 6px;
 }
 .fld input {
   width: 100%; box-sizing: border-box;
   padding: 11px 13px;
-  border: 1px solid #e0e3ea;
+  border: 1px solid var(--fg-mute);
   border-radius: 9px;
   font-size: 14px; outline: none;
-  background: #fafbfc;
+  background: var(--card);
 }
 .fld input:focus {
-  background: #fff; border-color: #4c8dff;
+  background: var(--card); border-color: var(--focus);
 }
 
 .login-error {
-  color: #d03050; font-size: 13px;
+  color: var(--danger); font-size: 13px;
   min-height: 20px; margin-bottom: 6px;
 }
 
@@ -111,27 +111,27 @@
   width: 100%;
   padding: 12px;
   border: none; border-radius: 9px;
-  background: #4c8dff; color: #fff;
+  background: var(--accent); color: var(--card);
   font-size: 15px; font-weight: 600;
   cursor: pointer;
 }
-.primary.full:disabled { opacity: .6; cursor: default; }
-.primary.full:hover:not(:disabled) { background: #3b7ae8; }
+.primary.full:disabled { opacity: 1; color: var(--fg-dim); background: var(--card-2); cursor: default; }
+.primary.full:hover:not(:disabled) { background: var(--accent-2); }
 
 .login-foot {
   display: flex; justify-content: space-between;
   margin-top: 18px; font-size: 13px;
 }
-.login-foot a { color: #4c8dff; text-decoration: none; }
-.login-foot a.dim { color: #999; }
+.login-foot a { color: var(--accent); text-decoration: none; }
+.login-foot a.dim { color: var(--fg-mute); }
 .login-foot a:hover { text-decoration: underline; }
 
 .login-privacy {
   margin-top: 26px; font-size: 12px;
-  color: #aaa; line-height: 1.7;
+  color: var(--fg-mute); line-height: 1.7;
 }
 
-.dim { color: #999; font-weight: 400; }
+.dim { color: var(--fg-mute); font-weight: 400; }
 
 @media (max-width: 760px) {
   .login-side { display: none; }

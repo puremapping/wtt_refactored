@@ -455,3 +455,152 @@ def test_client_still_cannot_write_summary(op):
         _apply(conv, [{"field": "summary", "op": op, "value": "伪造概括"}])
     assert ei.value.status_code == 422
     assert conv.profile == before
+
+
+# ── T-G4-02D：primary 确认锁（内部 `_confirmed_primary` 锚点） ──
+
+_A_MOTIVE = "探索/新奇"
+_B_MOTIVE = "文化/沉浸"
+_C_MOTIVE = "恢复/逃离"
+
+
+class _ExtractFakeLLM:
+    """零网络假模型：只让抽取返回指定 primary，回复固定一句话。"""
+
+    def __init__(self, extracted):
+        self.extracted = extracted
+        self.extract_calls = 0
+
+    def json_chat(self, messages, temperature=0.0):
+        self.extract_calls += 1
+        return dict(self.extracted)
+
+    def chat_raw(self, *a, **kw):
+        class _Msg:
+            content = "好的，我们继续聊。"
+            tool_calls = None
+        return _Msg()
+
+
+def _chat_with_extract(monkeypatch, session_id, extracted):
+    """跑一轮真实编排合并链路（假模型、匿名内存会话），断言存储值并清理会话。"""
+    from app.services import web_search as web_search_svc
+    from app.services.conversation import store as convo_store
+    import app.services.conversation.orchestrator as orch
+
+    monkeypatch.setattr(web_search_svc, "can_use_search", lambda: False)
+    # 隔离本地城市库查询（不在单测里触发 data/wtt.db 连接）
+    monkeypatch.setattr(orch, "_is_supported_destination", lambda d: True)
+    fake = _ExtractFakeLLM(extracted)
+    try:
+        out = orch.chat(session_id, "继续随便聊聊", llm=fake,
+                        strategy_mode="baseline")
+        # 跨请求视角：重新 load_session 取回后端保存的画像
+        stored = convo_store.load_session(out.session_id)
+        return out, stored, fake
+    finally:
+        convo_store._ANON_SESSIONS.pop(out.session_id if "out" in locals()
+                                       else session_id, None)
+
+
+def test_primary_confirm_lock_prevents_model_override_and_persists(monkeypatch):
+    """判据 A：确认 A 后模型抽取不同合法 B，后端存储仍为 A，且不污染公开 profile。"""
+    from app.services.conversation import store as convo_store
+    from app.services.conversation.profile import (
+        CONFIRMED_PRIMARY_KEY, _merge_profile,
+    )
+    from wtt_core.profile import public_profile
+
+    conv = _conv()
+    res = _apply(conv, [{"field": "primary", "op": "replace", "value": _A_MOTIVE}])
+    assert conv.profile["primary"] == _A_MOTIVE
+    assert conv.profile[CONFIRMED_PRIMARY_KEY] == _A_MOTIVE
+    # 对外响应 / public_profile / summary 均不暴露内部锚点键
+    assert CONFIRMED_PRIMARY_KEY not in res["profile"]
+    assert CONFIRMED_PRIMARY_KEY not in public_profile(conv.profile)
+    assert all(not k.startswith("_") for k in res["profile"])
+    # 模拟登录会话 profile JSON 序列化往返（store 落库同构），锚点随 profile 持久
+    reloaded = json.loads(json.dumps(conv.profile, ensure_ascii=False))
+    assert _merge_profile(reloaded, {"primary": _B_MOTIVE})["primary"] == _A_MOTIVE
+
+    # 跨请求聊天编排：抽取返回 B，匿名存储保存后重新 load_session 仍为 A
+    sid = "ses_lock_a"
+    conv.session_id = sid
+    convo_store.save_session(conv, user_id=None)
+    out, stored, fake = _chat_with_extract(
+        monkeypatch, sid, {"primary": _B_MOTIVE})
+    assert fake.extract_calls == 1
+    assert out.profile["primary"] == _A_MOTIVE
+    assert stored.profile["primary"] == _A_MOTIVE
+    assert stored.profile[CONFIRMED_PRIMARY_KEY] == _A_MOTIVE
+
+
+def test_primary_confirm_lock_reconfirm_and_clear(monkeypatch):
+    """判据 B：再次确认 C 更新锚点并防 B；clear 清锚点后模型可写入新动机。"""
+    from app.services.conversation import store as convo_store
+    from app.services.conversation.profile import CONFIRMED_PRIMARY_KEY
+
+    conv = _conv()
+    _apply(conv, [{"field": "primary", "op": "replace", "value": _A_MOTIVE}])
+    res = _apply(conv, [{"field": "primary", "op": "replace", "value": _C_MOTIVE}])
+    assert res["profile"]["primary"] == _C_MOTIVE
+    assert conv.profile[CONFIRMED_PRIMARY_KEY] == _C_MOTIVE
+
+    sid = "ses_lock_b"
+    conv.session_id = sid
+    convo_store.save_session(conv, user_id=None)
+    _, stored_c, _ = _chat_with_extract(
+        monkeypatch, sid, {"primary": _B_MOTIVE})
+    assert stored_c.profile["primary"] == _C_MOTIVE
+    assert stored_c.profile[CONFIRMED_PRIMARY_KEY] == _C_MOTIVE
+
+    _apply(conv, [{"field": "primary", "op": "clear"}])
+    assert "primary" not in conv.profile
+    assert CONFIRMED_PRIMARY_KEY not in conv.profile
+    convo_store.save_session(conv, user_id=None)
+    _, stored_after_clear, _ = _chat_with_extract(
+        monkeypatch, sid, {"primary": _B_MOTIVE})
+    assert stored_after_clear.profile["primary"] == _B_MOTIVE
+    assert CONFIRMED_PRIMARY_KEY not in stored_after_clear.profile
+
+
+def test_primary_confirm_lock_session_isolation_and_reset(monkeypatch):
+    """判据 C：新开会话 / 不存在 session_id 重开不继承旧会话确认锁。"""
+    from app.services.conversation import store as convo_store
+
+    conv = _conv()
+    _apply(conv, [{"field": "primary", "op": "replace", "value": _A_MOTIVE}])
+    sid = "ses_lock_c_old"
+    conv.session_id = sid
+    convo_store.save_session(conv, user_id=None)
+    try:
+        # 新 session_id 不存在 → 新建会话，模型抽取 B 正常写入
+        new_conv, stored_new, _ = _chat_with_extract(
+            monkeypatch, "ses_lock_c_new", {"primary": _B_MOTIVE})
+        assert new_conv.session_id and new_conv.session_id != sid
+        assert stored_new.profile["primary"] == _B_MOTIVE
+        # 原会话锁仍在
+        assert convo_store.load_session(sid).profile["primary"] == _A_MOTIVE
+    finally:
+        convo_store._ANON_SESSIONS.pop(sid, None)
+
+
+def test_primary_unconfirmed_keeps_original_merge_and_chat_behavior(monkeypatch):
+    """判据 D：未确认过 primary 时 `_merge_profile` 默认签名与聊天抽取覆盖不变。"""
+    from app.services.conversation import store as convo_store
+    from app.services.conversation.profile import (
+        CONFIRMED_PRIMARY_KEY, _merge_profile,
+    )
+
+    assert _merge_profile({"primary": _A_MOTIVE}, {"primary": _B_MOTIVE}) == {
+        "primary": _B_MOTIVE,
+    }
+    conv = _conv()
+    assert CONFIRMED_PRIMARY_KEY not in conv.profile
+    sid = "ses_lock_d_unconfirmed"
+    conv.session_id = sid
+    convo_store.save_session(conv, user_id=None)
+    _, stored, _ = _chat_with_extract(
+        monkeypatch, sid, {"primary": _B_MOTIVE})
+    assert stored.profile["primary"] == _B_MOTIVE
+    assert CONFIRMED_PRIMARY_KEY not in stored.profile

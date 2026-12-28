@@ -131,3 +131,25 @@
 8. **方案甲显式意图规则保守边界**：显式意图按单目标短语处理，顿号/连接词多目标暂不自动拆分（如「不喜欢爬山、排队」会把顿号连接部分整体当作一条目标短语清洗而非拆成两项）；规则仍保守，非标准枚举如 `pace="慢"` 仍跳过；「记住…」句若无「不/别/少」也无喜欢类词（无法确定字段）则不生成候选。「我想去 X」纯行程意图不走显式捕获，若上游画像抽取了兴趣字段仍由原 `refresh_candidates` 生成候选。
 9. **方案甲开关有效值与限流注意点**：`POST /api/memories/auto-extract` 写用户级开关并返回**有效** `enabled`（当服务端 `MEMORY_AUTO_EXTRACT_ENABLED=False` 时，写 True 落库为用户偏好 1 但响应 `enabled` 仍为 False，待总开关恢复后生效）；对话后自动提取按 turn 计独立配额（默认 10 次/分/用户），高频连续对话超限时当轮不整理候选但对话正常返回，不补跑历史轮次。
 10. **FIX-A/B 两轮补漏终版边界**：① `rejected` 按用户 + 字段跨会话生效（`memory_rejected_items` 持久过滤，列表逐项排除、标量跳过），reject 同事务裁剪/删除该用户该字段其它 pending、`_list_candidates_conn` 读守卫与 confirm `_filter_rejected(..., allow_current_memory=True) != new_value` 严格相等守卫（部分重叠含被拒项同样抛 `ValueError` → 400 零写库，无被拒项与幂等确认放行），历史 `rejected` 行保留原 value 作拒绝凭证但不可再确认写入；删除/清空对应记忆会同步清除拒绝记录，之后可重新建议；② 显式意图按单目标短语处理，多目标不自动拆分（顿号/连接词保留在同一短语中清洗）；③ 总开关默认开启（owner 方案 2），需面板常驻明确提示与用户确认门禁，候选不会自动生效。
+
+## 真实模型人工验收（宪法 v1.1.0 IV 第②层，2026-12-27）
+
+- **模型与配置**：实际 `GLM_MODEL=glm-4-flash`（仅读取模型名，未打印任何密钥）；`GLM_API_KEY` 经一次性「永久批准挪用」从共享凭证补缺写入本仓库 gitignored `.env`（本文档不落任何密钥值）；服务 `127.0.0.1:8000`（PID 19968）加载 `.env` 后 `chat_configured=true`。
+- **环境**：本地手工验收演示库 `data/wtt.db`（非生产库；已用仓库自带离线包 `data/city-packs/chengdu` 导入成都景区 103 条，零外网；只读实测 `attractions` 表共 103 条）；验收前 A 已有 3 条生效记忆（同伴=朋友、兴趣=博物馆/古建筑、避免=爬山）、自动提取开关 `enabled=true`（`memory_auto_extract` 表实测 `enabled=1`）；账号 B 为全新空账号（验收前无生效记忆与候选）。执行人为用户本人浏览器操作，orchestrator 整理记录。
+- **5 组真实对话/UI 用例（输入原话、实测结果、人工结论）**：
+  1. **UI 降级恢复**：`Ctrl+F5` 后 `/chat` 发送按钮由「复制」恢复为「发送」。人工结论：通过。
+  2. **显式记忆捕获**：输入「你记住，我特别怕辣，别再给我安排爬山了」→ 出现怕辣相关避免项候选，未点确认前未写入正式记忆。人工结论：通过（出现了）。
+  3. **自由语义抽取**：输入「这次带我爸妈去成都，节奏慢一点，喜欢老茶馆和博物馆，千万别排满」→ **首轮未把「爸妈」归入 `companions`，其余字段提取正确**；用户再次强调「带我爸妈」后成功归入 `companions`。人工结论：部分通过（核心偏好提取正常，但同伴关系词首轮召回不稳定/漏抓，二轮强调后纠正成功）。
+  4. **拒绝不复活**：对被拒候选执行拒绝并验证不再复活。人工结论：通过。
+  5. **更新与跨账号隔离**：修改同伴偏好与账号 B 隔离验证。人工结论：通过。
+- **验收后库内终态快照**（只读连接 `file:data/wtt.db?mode=ro`，`uri=True`，纯只读 SQL 实测，未编造、未补写）：
+  - **账号 A（`demo014@example.invalid`）**：
+    - `long_term_memories`（3 条 `(field, value)`）：`(avoid, ["爬山"])`、`(companions, "朋友")`、`(interests, ["博物馆", "古建筑"])`。
+    - `memory_candidates` 各 `status` 计数：`accepted=3`、`pending=0`、`rejected=0`（其中 A 的 `rejected` 记录数为 **0**）；pending 的 `(field, value)` 明细：无（空列表）。
+    - `memory_rejected_items`：**0 条**，`(field, item_key)` 摘要：无。
+  - **账号 B（`demo014b@example.invalid`）**：
+    - `long_term_memories`：**1 条**，明细为 `(avoid, ["爬p"])`。
+    - `memory_candidates` 各 `status` 计数：`accepted=1`、`pending=2`、`rejected=2`（pending 候选数为 **2**）；pending 明细：`(avoid, ["爬p", "排满"])`、`(interests, ["老茶馆", "博物馆", "热闹"])`。
+    - `memory_rejected_items`（补充实测）：**2 条**，`(field, item_key)` 摘要为 `(companions, "父母")`、`(pace, "松散")`。
+  - **快照与用例对照说明（如实记录）**：终态库内 A 的 3 条生效记忆恰为验收前初始三项，`companions` 终态仍为 `"朋友"`；2 条拒绝持久凭证（`memory_rejected_items`）与 2 条 `rejected` 候选均落在账号 B 名下，A 的拒绝表与 `rejected` 候选均为 0；B 终态保留 1 条生效记忆（`avoid=["爬p"]`）与 2 条 pending 候选。上述数值均来自验收后只读 SQL 快照原样汇总。
+- **人工验收总评与已知残留**：方案甲核心门禁（对话后自动出 pending、显式捕获、确认才生效、拒绝跨会话不复活、开关与隔离）在真实 `glm-4-flash` 下经人工验收通过（库内拒绝持久凭证 `memory_rejected_items` 落在 B 名下 2 条、A 保持原 3 条不变，客观佐证拒绝记录持久化与跨账号隔离未串扰）。已知残留问题 1 项：口语化亲属同伴（「带我爸妈」）首轮未稳定归入 `companions`（二轮强调后纠正成功）。**2026-12-27 人工拍板**：本轮先记账收口、不立即改代码，列入后续 backlog（后续可评估 LLM 语义抽取候选或补强抽取规则，另走任务书启动门）。验收后本地演示服务已停、`data/wtt.db` 演示库已清理，`.env` 中 `GLM_API_KEY` 保留供后续联调使用。

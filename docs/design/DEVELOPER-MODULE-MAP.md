@@ -24,7 +24,7 @@
 |---|---|---|
 | 已落地 | 有生产代码 + 离线测试/证据可复核 | 动机对话与画像、推荐、行程编排、叙述安全降级、双轨智能体、用户系统、社区与看板、小程序 MVP、002 六项加固 |
 | 正在推进 | 规格/计划或部分实现，未收口 | 推荐质量深化（身份稀缺性、在线评分、时间窗）、平台对接景点讲解小程序、交互体验重构调研 |
-| 实验 / 未实测 | 实验目录或未跑通协议，不得当生产能力 | `experiments/ux-refactor/`、`experiments/genui-probe/`、`spike_sse_stream/`、`web-classic/`（过程档案）；Coze 协议（`agent_protocols.py` 标「未验证」）；SSE 流式仅实验 |
+| 实验 / 未实测 | 实验目录或未跑通协议，不得当生产能力 | `experiments/ux-refactor/`、`experiments/genui-probe/`、`spike_sse_stream/`、`web-classic/`（过程档案，2026-12-28 起暂时归档、不参与活跃开发）；Coze 协议（`agent_protocols.py` 标「未验证」）；SSE 流式仅实验 |
 | 明确未做 / 已知限制 | 设计边界或已知缺口 | 多日行程、高德路径规划/真实距离、天气接入、密码重置、微信一键登录 R2、支付/票务、Coze 运行时打包、叙述无后缀幻觉漏检 |
 
 ### 1.2 002 已完成的质量加固（均已落地，勿回退）
@@ -38,7 +38,7 @@
 | 分析看板脏 JSON 健壮性 | M7 | `motivation_dist`/`modification_stats` 用 `json_valid(...)` 过滤畸形 JSON；`days` 统一归一 1..3650（非法/非正回落 30）；空库不抛异常、零分母比率返回 0 | `app/services/analytics.py`、`tests/test_analytics_robustness.py`（60 项）、C4 |
 | 下游上下文列表规范化与边界净化 | M8 | `normalize_profile` 处理单字符串/列表/元组、去占位词与去重、不拆字；`sanitize_context_text` 折叠控制字符/换行、替换伪边界、单值 ≤200 字符；`/api/context` 导出前规范化并结构性移除 `summary` | `products/miniapp/mvp/platform/prompt_injection.py`、`server.py`、`products/miniapp/mvp/tests/test_context_hardening.py`（22 项）、C5 |
 
-**生命周期边界**：`experiments/`、`spike_sse_stream/`、`web-classic/` 是实验/过程档案，不属生产写域；`products/miniapp/` 是长期下游产品，只消费 `wtt_core` 与公开契约，不 import `app.*` 私有符号（`CONTRIBUTING.md` §一–二、`docs/decisions.md` D-008）。
+**生命周期边界**：`experiments/`、`spike_sse_stream/`、`web-classic/` 是实验/过程档案（`web-classic/` 2026-12-28 起暂时归档、不参与活跃开发与 CI），不属生产写域；`products/miniapp/` 是长期下游产品，只消费 `wtt_core` 与公开契约，不 import `app.*` 私有符号（`CONTRIBUTING.md` §一–二、`docs/decisions.md` D-008）。
 
 ---
 
@@ -383,7 +383,7 @@ M8 小程序与下游集成（长期下游）
 | `tests/test_*.py`、`products/miniapp/mvp/tests/*` | 各模块离线回归测试 |
 | `web/README.md`、`web/vite.config.js`、`web/src/*`、`web/tests/walks.test.js` | 前端构建、7 页入口、精选路线与 Node 测试 |
 | `products/miniapp/mvp/README.md`、`mvp/platform/server.py`、`mvp/platform/prompt_injection.py`、`products/miniapp/DESIGN.md` | 下游 context 契约与 prompt 注入约束 |
-| `experiments/ux-refactor/`、`experiments/genui-probe/`、`spike_sse_stream/`、`web-classic/` | 实验/过程档案，不属生产写域 |
+| `experiments/ux-refactor/`、`experiments/genui-probe/`、`spike_sse_stream/`、`web-classic/` | 实验/过程档案，不属生产写域；`web-classic/` 暂时归档、不参与活跃开发与 CI |
 | `.github/workflows/verify.yml`、`scripts/{start,dev,kill}.bat` | CI 验证与本地启动脚本 |
 
 > **维护约定**：本文件随代码演进时须同步更新「核验基线」（日期 + 提交）与受影响模块卡/矩阵；改接口或契约基线须先过跨模块评审；不留空泛占位，不修改 `docs/archive/` 与 `docs/research/` 历史。

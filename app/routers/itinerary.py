@@ -81,7 +81,21 @@ async def make_itinerary(request: Request, user=Depends(current_user_optional)):
     return d
 
 
-@router.post("/api/itinerary/modify")
+@router.post("/api/itinerary/modify", openapi_extra={
+    # 仅在 OpenAPI 声明服务层返回的可选 city；不用 response_model 以免过滤既有字段。
+    "responses": {
+        "200": {
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"city": {"type": "string"}},
+                    }
+                }
+            }
+        }
+    },
+})
 async def modify_itinerary(request: Request, user=Depends(current_user_optional)):
     """落实行程修改（用户确认后调用）
 
