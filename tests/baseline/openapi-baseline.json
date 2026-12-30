@@ -2735,6 +2735,277 @@
           }
         }
       }
+    },
+    "/api/weather": {
+      "get": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Get Weather",
+        "description": "只读天气查询；成功与预报降级均返回完整 weather_context。",
+        "operationId": "get_weather_api_weather_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Date"
+            }
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "City"
+            }
+          },
+          {
+            "name": "city_hint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "City Hint"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "manual_input",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "manual_condition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Manual Condition"
+            }
+          },
+          {
+            "name": "force_refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "0",
+              "title": "Force Refresh"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/weather/coordinates": {
+      "get": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Read Session Coordinates",
+        "description": "只读读取会话级坐标；未设置或已清空返回 coordinates=None。",
+        "operationId": "read_session_coordinates_api_weather_coordinates_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Write Session Coordinates",
+        "description": "写入或清空会话级坐标；默认仅内存，不静默长期保存。",
+        "operationId": "write_session_coordinates_api_weather_coordinates_post",
+        "parameters": [
+          {
+            "name": "wtt_auth",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "title": "Wtt Auth"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCoordinatesBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/weather/backup/adopt": {
+      "post": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Adopt Weather Backup",
+        "description": "只有用户显式采纳（weather_backup_adopted=True）才替换主行程。",
+        "operationId": "adopt_weather_backup_api_weather_backup_adopt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdoptBackupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2829,7 +3100,611 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "SeamItineraryStop": {
+        "type": "object",
+        "description": "013→014 接缝 §1.1：行程表站点（additive）",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "站点名称"
+          },
+          "city": {
+            "type": "string",
+            "description": "站点所在城市，与行程表.city 一致"
+          },
+          "order": {
+            "type": "integer",
+            "description": "站点顺序，连续正整数"
+          },
+          "estimated_duration_minutes": {
+            "type": "number",
+            "description": "预计用时（参考值）"
+          },
+          "indoor_outdoor": {
+            "type": "string",
+            "description": "室内外属性"
+          }
+        }
+      },
+      "SeamUserOverride": {
+        "type": "object",
+        "description": "013→014 接缝 §1.1：用户手动修改标记（additive）",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "修改目标（站点或顺序）"
+          },
+          "before": {
+            "description": "改前值"
+          },
+          "after": {
+            "description": "改后值"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "修改时间；同级强意图以时间更近者为准"
+          }
+        }
+      },
+      "SeamWeatherBackup": {
+        "type": "object",
+        "description": "013→014 接缝 §1.1：雨天备选预览与采纳状态（additive）",
+        "properties": {
+          "preview": {
+            "description": "雨天备选预览（站点列表或描述）"
+          },
+          "adopted": {
+            "type": "boolean",
+            "description": "仅采纳后替换主行程；不采纳则主行程不变"
+          }
+        }
+      },
+      "SeamItineraryState": {
+        "type": "object",
+        "description": "013→014 接缝 §1.1：行程表对象，会话内持久状态（全部字段 additive 可选）",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "后端持有：会话与城市标识"
+          },
+          "city": {
+            "type": "string",
+            "description": "后端持有：城市，与站点城市一致"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeamItineraryStop"
+            },
+            "description": "后端返回 / 前端回传：有序站点列表"
+          },
+          "time_basis": {
+            "type": "string",
+            "description": "后端返回：用时口径为「参考值」；精准路线结果须显式标注来源，不冒充参考值"
+          },
+          "user_overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeamUserOverride"
+            },
+            "description": "前端回传 / 后端持有：用户手动修改标记；同级强意图以时间更近者为准"
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "后端返回：信息不足时生成行程依据的假设，可展示、可修改"
+          },
+          "weather_backup": {
+            "$ref": "#/components/schemas/SeamWeatherBackup",
+            "description": "后端返回 / 采纳状态回传：雨天备选预览；仅采纳后替换主行程"
+          }
+        }
+      },
+      "SeamActionResult": {
+        "type": "object",
+        "description": "013→014 接缝 §1.2：执行动作、待用户确认或明确「未执行及原因」（additive）",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "executed / pending_confirmation / not_executed（或同等语义值）"
+          },
+          "action": {
+            "type": "string",
+            "description": "已执行或待确认的动作描述"
+          },
+          "reason": {
+            "type": "string",
+            "description": "未执行或待确认的原因"
+          }
+        }
+      },
+      "SeamModeAndActionResult": {
+        "type": "object",
+        "description": "013→014 接缝 §1.2：模式倾向与动作结果（全部字段 additive 可选）",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "后端输出：非任务式聊天 / 任务式推荐；用户显式指令优先，置信不足兜底非任务式"
+          },
+          "action_result": {
+            "$ref": "#/components/schemas/SeamActionResult",
+            "description": "后端输出：不得出现只有文本承诺而无 action_result 的响应"
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "description": "后端输出：模型覆盖用户强意图时的请示标记，附待确认的动作描述"
+          }
+        }
+      },
+      "SeamSessionCoordinates": {
+        "type": "object",
+        "description": "013→014 接缝 §1.3：会话级坐标（additive）",
+        "properties": {
+          "lon": {
+            "type": "number",
+            "description": "经度"
+          },
+          "lat": {
+            "type": "number",
+            "description": "纬度"
+          },
+          "source": {
+            "type": "string",
+            "description": "manual_input / optional_location_grant"
+          },
+          "city_hint": {
+            "type": "string",
+            "description": "无坐标时的城市代表点提示"
+          },
+          "cleared": {
+            "type": "boolean",
+            "description": "是否已清空；不静默长期保存"
+          }
+        }
+      },
+      "SeamWeatherContext": {
+        "type": "object",
+        "description": "013→014 接缝 §1.3：天气与气候判断（additive）",
+        "properties": {
+          "travel_window": {
+            "type": "string",
+            "description": "出行时段"
+          },
+          "weather_summary": {
+            "type": "string",
+            "description": "按坐标与出行时段给出的天气与气候判断"
+          },
+          "rainy_backup_preview": {
+            "description": "雨天备选预览"
+          },
+          "forecast_available": {
+            "type": "boolean",
+            "description": "预报是否可用"
+          },
+          "manual_preview_entry": {
+            "type": "boolean",
+            "description": "预报不可用时返回手动晴雨预览入口，不编造天气"
+          }
+        }
+      },
+      "SeamSessionCoordinatesAndWeather": {
+        "type": "object",
+        "description": "013→014 接缝 §1.3：会话级坐标与天气（全部字段 additive 可选）",
+        "properties": {
+          "session_coordinates": {
+            "$ref": "#/components/schemas/SeamSessionCoordinates",
+            "description": "前端回传 / 后端持有：会话级坐标"
+          },
+          "weather_context": {
+            "$ref": "#/components/schemas/SeamWeatherContext",
+            "description": "后端返回：按坐标与出行时段给出的天气判断与雨天备选预览"
+          },
+          "weather_backup_adopted": {
+            "type": "boolean",
+            "description": "前端回传：用户是否采纳雨天备选；不采纳则主行程不变"
+          }
+        }
+      },
+      "SeamAgencyConsent": {
+        "type": "object",
+        "description": "013→014 接缝 §1.4：机构首次授权（全部字段 additive 可选）",
+        "properties": {
+          "agency_name": {
+            "type": "string",
+            "description": "后端返回：机构名"
+          },
+          "deployer": {
+            "type": "string",
+            "description": "后端返回：部署方"
+          },
+          "domain": {
+            "type": "string",
+            "description": "后端返回：域名级部署位置"
+          },
+          "trust_decision": {
+            "type": "string",
+            "description": "前端回传：accepted / rejected；拒绝即强意图，不重复弹窗"
+          },
+          "personal_data_opt_in": {
+            "type": "boolean",
+            "description": "前端回传：默认不勾选；勾选仅附带白名单结构化字段"
+          },
+          "consent_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "后端返回：授权有效期"
+          }
+        }
+      },
+      "SeamProfileEdit": {
+        "type": "object",
+        "description": "013→014 接缝 §1.5：局部编辑记录（additive）",
+        "properties": {
+          "before": {
+            "description": "改前内容"
+          },
+          "after": {
+            "description": "改后内容"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "编辑时间"
+          }
+        }
+      },
+      "SeamCitation": {
+        "type": "object",
+        "description": "013→014 接缝 §1.5：出处条目（additive）",
+        "properties": {
+          "source_name": {
+            "type": "string",
+            "description": "来源名"
+          },
+          "source_time": {
+            "type": "string",
+            "description": "来源时间"
+          },
+          "source_ref": {
+            "type": "string",
+            "description": "出处"
+          },
+          "subjectivity": {
+            "type": "string",
+            "description": "客观 / 主观"
+          },
+          "credibility": {
+            "type": "string",
+            "description": "可信度"
+          },
+          "is_demo": {
+            "type": "boolean",
+            "description": "演示标识"
+          },
+          "cross_validation_status": {
+            "type": "string",
+            "description": "交叉验证状态"
+          }
+        }
+      },
+      "SeamVideoLink": {
+        "type": "object",
+        "description": "013→014 接缝 §1.5：视频外链（additive）",
+        "properties": {
+          "video_url": {
+            "type": "string",
+            "description": "合法外链地址，不抓内容、不嵌播放"
+          },
+          "platform": {
+            "type": "string",
+            "description": "平台，按主观体验类素材标注"
+          },
+          "source": {
+            "type": "string",
+            "description": "来源属性"
+          },
+          "license_note": {
+            "type": "string",
+            "description": "许可与署名说明"
+          }
+        }
+      },
+      "SeamProfileAndCitations": {
+        "type": "object",
+        "description": "013→014 接缝 §1.5：画像文档与出处 / 视频外链（全部字段 additive 可选）",
+        "properties": {
+          "profile_doc": {
+            "type": "string",
+            "description": "后端提供 / 前端展示与局部编辑：单一结构化小标题画像文档，隐式自动更新，敏感不记"
+          },
+          "edit_log": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeamProfileEdit"
+            },
+            "description": "后端持有：局部编辑记录，可查可清空，不把全文喂模型"
+          },
+          "strong_intent_constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "后端持有：从编辑记录提炼的强意图约束，模型不得改回"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeamCitation"
+            },
+            "description": "后端返回：来源名、时间、出处、客观/主观、可信度、演示标识与交叉验证状态"
+          },
+          "video_links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeamVideoLink"
+            },
+            "description": "后端返回：外链地址与平台，按主观体验类素材标注，不抓内容、不嵌播放"
+          }
+        }
+      },
+      "AdoptBackupBody": {
+        "properties": {
+          "itinerary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Itinerary",
+            "default": {}
+          },
+          "backup": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Backup",
+            "default": {}
+          },
+          "weather_backup_adopted": {
+            "title": "Weather Backup Adopted",
+            "default": false
+          },
+          "indoor_alternatives": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indoor Alternatives"
+          }
+        },
+        "type": "object",
+        "title": "AdoptBackupBody"
+      },
+      "SessionCoordinatesBody": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinates"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "manual_input"
+          },
+          "city_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionCoordinatesBody"
       }
     }
+  },
+  "x-013-additive-manifest": {
+    "feature": "013-two-repo-integration",
+    "source_contract": "specs/013-two-repo-integration/contracts/integration-contracts.md",
+    "status": "frozen_additive_manifest",
+    "applied_to_paths": false,
+    "baseline_path_keys": 50,
+    "new_path_keys": 0,
+    "policy": "本次冻结仅通过 components.schemas 与 x-013-additive-manifest 声明接缝字段；paths 子树逐字节不变，待 T-U1C / T-U2C / T-U3A / T-U3C / T-U3E 路由实现后由 T-P1 同一负责人将下列可选字段同步进路径契约，既有字段集合、类型与必填性不得变化。",
+    "seam_sections": {
+      "1.1": "SeamItineraryState",
+      "1.2": "SeamModeAndActionResult",
+      "1.3": "SeamSessionCoordinatesAndWeather",
+      "1.4": "SeamAgencyConsent",
+      "1.5": "SeamProfileAndCitations"
+    },
+    "planned_optional_fields_by_path": {
+      "/api/chat": {
+        "post": {
+          "requestBody": [
+            "stops",
+            "user_overrides",
+            "session_coordinates",
+            "weather_backup_adopted",
+            "trust_decision",
+            "personal_data_opt_in"
+          ],
+          "response_200": [
+            "stops",
+            "time_basis",
+            "user_overrides",
+            "assumptions",
+            "weather_backup",
+            "mode",
+            "action_result",
+            "needs_confirmation",
+            "session_coordinates",
+            "weather_context",
+            "agency_name",
+            "deployer",
+            "domain",
+            "consent_expires_at",
+            "profile_doc",
+            "citations",
+            "video_links"
+          ]
+        }
+      },
+      "/api/itinerary": {
+        "post": {
+          "requestBody": [
+            "stops",
+            "user_overrides",
+            "session_coordinates",
+            "weather_backup_adopted"
+          ],
+          "response_200": [
+            "stops",
+            "time_basis",
+            "user_overrides",
+            "assumptions",
+            "weather_backup",
+            "action_result",
+            "needs_confirmation",
+            "weather_context"
+          ]
+        }
+      },
+      "/api/itinerary/modify": {
+        "post": {
+          "requestBody": [
+            "stops",
+            "user_overrides",
+            "weather_backup_adopted"
+          ],
+          "response_200": [
+            "stops",
+            "time_basis",
+            "user_overrides",
+            "action_result",
+            "needs_confirmation",
+            "weather_backup"
+          ]
+        }
+      },
+      "/api/recommend": {
+        "post": {
+          "response_200": [
+            "stops",
+            "time_basis",
+            "assumptions",
+            "weather_backup",
+            "mode",
+            "action_result",
+            "needs_confirmation",
+            "weather_context"
+          ]
+        }
+      },
+      "/api/session/{sid}/corrections": {
+        "post": {
+          "requestBody": [
+            "user_overrides"
+          ],
+          "response_200": [
+            "user_overrides",
+            "action_result",
+            "needs_confirmation"
+          ]
+        }
+      },
+      "/api/session/{sid}/known-info": {
+        "get": {
+          "response_200": [
+            "assumptions",
+            "session_coordinates",
+            "weather_context"
+          ]
+        }
+      },
+      "/api/agents": {
+        "get": {
+          "response_200": [
+            "agency_name",
+            "deployer",
+            "domain",
+            "trust_decision",
+            "personal_data_opt_in",
+            "consent_expires_at"
+          ]
+        },
+        "post": {
+          "requestBody": [
+            "trust_decision",
+            "personal_data_opt_in"
+          ],
+          "response_200": [
+            "agency_name",
+            "deployer",
+            "domain",
+            "trust_decision",
+            "personal_data_opt_in",
+            "consent_expires_at",
+            "action_result"
+          ]
+        }
+      },
+      "/api/me/profile": {
+        "get": {
+          "response_200": [
+            "profile_doc",
+            "edit_log",
+            "strong_intent_constraints"
+          ]
+        },
+        "post": {
+          "requestBody": [
+            "profile_doc"
+          ],
+          "response_200": [
+            "profile_doc",
+            "edit_log",
+            "strong_intent_constraints",
+            "action_result"
+          ]
+        }
+      },
+      "/api/evidence": {
+        "get": {
+          "response_200": [
+            "citations",
+            "video_links"
+          ]
+        }
+      }
+    },
+    "new_read_only_query_entries": "本次不新增路径键；若后续新增只读查询入口（天气、画像文档、授权信息），按 contracts §2.2 在路由注册时另行同步 paths 基线。"
   }
 }

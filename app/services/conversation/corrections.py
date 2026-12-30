@@ -20,8 +20,10 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from wtt_core.profile import (
@@ -421,6 +423,53 @@ def _build_void_entries(profile: dict, ops: list, old_profile: dict,
     return entries
 
 
+def latest_user_override(itinerary: dict) -> dict | None:
+    """同级按真实时间排序（不以带时区的 ISO 字符串字典序排序）。"""
+    entries = (itinerary or {}).get("user_overrides") or []
+    def rank(pair):
+        try:
+            dt = datetime.fromisoformat(pair[1]["timestamp"].replace("Z", "+00:00"))
+            return (dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp(), pair[0])
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            return (float("-inf"), pair[0])
+    valid = [(i, e) for i, e in enumerate(entries) if isinstance(e, dict)]
+    return max(valid, key=rank)[1] if valid else None
+
+
+def save_itinerary_seam(sid, uid, itinerary, *, previous=None, manual=False):
+    """装配行程接缝并持久化；领域返回中文，存储使用 reference。"""
+    from app.core.db import connect
+    from app.services import conversation as convo_svc
+    from app.services.conversation.guidance import (
+        map_time_basis_from_storage, map_time_basis_to_storage,
+    )
+    d = copy.deepcopy(itinerary)
+    previous = previous or {}
+    d["session_id"] = sid
+    d["time_basis"] = map_time_basis_from_storage(d.get("time_basis"))
+    for key, default in (("user_overrides", []), ("assumptions", []),
+                         ("weather_backup", None)):
+        d.setdefault(key, copy.deepcopy(previous.get(key, default)))
+    if manual:
+        d["user_overrides"].append({
+            "target": "itinerary", "before": copy.deepcopy(previous.get("stops", [])),
+            "after": copy.deepcopy(d.get("stops", [])),
+            "timestamp": datetime.now(timezone.utc).isoformat(), "kind": "manual",
+        })
+    stored = copy.deepcopy(d)
+    stored["time_basis"] = map_time_basis_to_storage(d["time_basis"])
+    if uid:
+        with connect() as conn:
+            conn.execute("UPDATE sessions SET itinerary=? WHERE id=? AND user_id=?",
+                         (json.dumps(stored, ensure_ascii=False), sid, uid))
+    else:
+        conv = convo_svc._anon_get(sid)
+        if conv:
+            conv.itinerary = stored
+            convo_svc._anon_put(conv)
+    return d
+
+
 def apply_profile_corrections(conv, batch) -> dict:
     """校验并合并一批纠正到 `conv.profile`（仅在全部通过后写入）。
 
@@ -456,6 +505,35 @@ def apply_profile_corrections(conv, batch) -> dict:
     # 墓碑在画像赋值前一次性构造完成；编码失败不抛错且绝不造成半写
     new_profile[VOID_KEY] = _build_void_entries(
         new_profile, ops, old_profile, merge, conv.turn)
+    # 强意图锚点收窄（FULL-FIX-B / 1甲）：只冻结用户确认过的 primary 单值；
+    # 普通纠正字段不再写全覆盖锚点（列表/标量均回到旧墓碑语义：只拦旧值、放行新值），
+    # 并清理历史遗留的非 primary 锚点，避免继续冻结整字段。
+    raw_anchors = new_profile.get("_strong_intent")
+    anchors = (
+        {k: v for k, v in raw_anchors.items()
+         if k == "primary" and isinstance(v, dict)}
+        if isinstance(raw_anchors, dict) else {}
+    )
+    timestamp = datetime.now(timezone.utc).isoformat()
+    for op_dict in ops:
+        field, op = op_dict["field"], op_dict["op"]
+        if field != "primary":
+            continue
+        val = new_profile.get(field)
+        try:
+            before = _encode_void_value(old_profile.get(field))
+        except (TypeError, ValueError):
+            anchors.pop(field, None)
+            continue
+        if val in (None, "", []) or op == "clear":
+            anchors.pop(field, None)
+        elif op == "replace":
+            anchors[field] = {"op": "replace", "before": before,
+                              "timestamp": timestamp}
+    if anchors:
+        new_profile["_strong_intent"] = anchors
+    else:
+        new_profile.pop("_strong_intent", None)
     conv.profile = new_profile
     conv.ready = _is_ready(conv.profile)
 

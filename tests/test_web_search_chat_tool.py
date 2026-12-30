@@ -29,7 +29,7 @@ FAKE_KEY = "tvly-TEST-SECRET-123"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# /api/chat 既有 9 字段集合（K8.3：本轮不新增字段）
+# /api/chat 既有 9 字段集合（K8.3 原契约；3甲：原 9 键全部保留且值不变）
 CHAT_RESPONSE_KEYS = {
     "session_id",
     "reply",
@@ -40,6 +40,15 @@ CHAT_RESPONSE_KEYS = {
     "tool_calls",
     "logged_in",
     "delegated_to",
+}
+
+# 013 additive 接缝 5 字段（仅在存在行程承诺/动作或请示时按需附加，允许出现但不要求出现）
+CHAT_ADDITIVE_013_KEYS = {
+    "mode",
+    "action_result",
+    "needs_confirmation",
+    "reason",
+    "confirmation_prompt",
 }
 
 # 时效意图文本 / 搜索词（与 K8.2 关键词集合对齐）
@@ -87,6 +96,20 @@ def _budget_count(svc, key):
     if isinstance(val, dict):
         return val.get("count")
     return val
+
+
+def _assert_chat_response_shape(body):
+    """3甲契约：原有 9 键全部存在（其值由各用例继续断言）+ 仅允许 013 additive 5 字段。
+
+    既不放宽「原 9 键必须在」，也不允许 013 additive 之外的未知字段混入。
+    """
+    assert isinstance(body, dict)
+    assert CHAT_RESPONSE_KEYS <= set(body), (
+        f"原 9 键缺失: {CHAT_RESPONSE_KEYS - set(body)}"
+    )
+    assert set(body) <= CHAT_RESPONSE_KEYS | CHAT_ADDITIVE_013_KEYS, (
+        f"出现未授权字段: {set(body) - CHAT_RESPONSE_KEYS - CHAT_ADDITIVE_013_KEYS}"
+    )
 
 
 def _assert_no_repo_db():
@@ -665,7 +688,7 @@ def chat_env(tmp_db, monkeypatch):
 
 
 def test_chat_api_web_search_allowed_keeps_response_shape(chat_env):
-    """放行：9 字段集合不变、tool_calls 含 web_search、provider 调用 1 次。"""
+    """放行：原 9 键全在（允许 013 additive 5 字段）、tool_calls 含 web_search、provider 调用 1 次。"""
     _assert_no_repo_db()
     chat_env.llm["llm"] = FakeChatLLM([
         _tool_msg("web_search", {"query": SEARCH_QUERY})])
@@ -674,8 +697,7 @@ def test_chat_api_web_search_allowed_keeps_response_shape(chat_env):
     assert r.status_code == 200, r.text
     body = r.json()
 
-    assert set(body) == CHAT_RESPONSE_KEYS
-    assert len(body) == 9
+    _assert_chat_response_shape(body)
     ws = [tc for tc in body["tool_calls"] if tc.get("name") == "web_search"]
     assert len(ws) == 1
     assert ws[0]["args"] == {"query": SEARCH_QUERY}
@@ -732,7 +754,7 @@ def test_chat_api_fourth_call_blocked_by_session_budget(chat_env):
     assert chat_env.provider["calls"] == queries[:3]
     assert not any(tc.get("name") == "web_search"
                    for tc in bodies[3]["tool_calls"])
-    assert set(bodies[3]) <= CHAT_RESPONSE_KEYS
+    _assert_chat_response_shape(bodies[3])
     _assert_no_repo_db()
 
 
@@ -746,7 +768,7 @@ def test_chat_api_upstream_failure_still_returns_200(chat_env):
     r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == CHAT_RESPONSE_KEYS
+    _assert_chat_response_shape(body)
     assert body.get("reply")
     # 闸门通过后确实尝试过上游（失败被吞，不报错）
     assert chat_env.provider["calls"] == [SEARCH_QUERY]
@@ -776,7 +798,7 @@ def test_chat_api_not_configured_does_not_consume_budget(chat_env, monkeypatch):
     r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == CHAT_RESPONSE_KEYS
+    _assert_chat_response_shape(body)
     assert body["session_id"] == "sess-not-configured"
     # 未配置：零上游、预算 dict 无该会话计数
     assert chat_env.provider["calls"] == []
@@ -803,7 +825,7 @@ def test_chat_api_cache_hit_does_not_consume_budget(chat_env):
     r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == CHAT_RESPONSE_KEYS
+    _assert_chat_response_shape(body)
     sid = body["session_id"]
 
     # 缓存命中：预算不增、上游不增
@@ -898,7 +920,7 @@ def test_chat_api_non_dict_args_returns_200_without_web_search(
     r = chat_env.client.post("/api/chat", json={"text": TIME_SENSITIVE_TEXT})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == CHAT_RESPONSE_KEYS
+    _assert_chat_response_shape(body)
     assert not any(tc.get("name") == "web_search"
                    for tc in body["tool_calls"])
     assert chat_env.provider["calls"] == []

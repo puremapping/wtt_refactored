@@ -31,11 +31,30 @@ function esc(s) {
 
 // ── 卡片 ──
 
+// 014 US3（P11-A · T020）：图片加载失败降级纯文字，不残留裂图。
+// 图片地址仍经既有 esc（含引号转义，防 BUG-8）。
+const IMG_FALLBACK_TEXT = '图片暂时无法显示';
+
+function imgTag(url) {
+  return `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.parentElement.innerHTML='${IMG_FALLBACK_TEXT}'">`;
+}
+
+export function coverHTML(p) {
+  const isInsp = p.type === 'inspiration';
+  const cover = p.cover_url ? imgTag(p.cover_url) : `<div class="no-cover">${isInsp ? '🗺️' : '📷'}</div>`;
+  return `<div class="cover">${cover}</div>`;
+}
+
+export function galleryHTML(images) {
+  const list = Array.isArray(images) ? images : [];
+  if (!list.length) return '';
+  const figures = list.map(u => `<figure class="detail-photo">${imgTag(u)}</figure>`).join('');
+  return `<div class="detail-gallery">${figures}</div>`;
+}
+
 function cardHTML(p) {
   const isInsp = p.type === 'inspiration';
-  const cover = p.cover_url
-    ? `<img src="${esc(p.cover_url)}" alt="" loading="lazy">`
-    : `<div class="no-cover">${isInsp ? '🗺️' : '📷'}</div>`;
+  const cover = coverHTML(p);
 
   const motiv = p.motivation
     ? `<span class="tag">${esc(p.motivation)}</span>` : '';
@@ -46,7 +65,7 @@ function cardHTML(p) {
 
   return `
     <article class="card" data-id="${p.id}">
-      <div class="cover">${cover}</div>
+      ${cover}
       <div class="card-body">
         ${stat}
         <h3 class="card-title">${esc(p.title)}</h3>
@@ -156,9 +175,7 @@ function bindCards() {
 async function openPost(id) {
   try {
     const p = await api(`/api/posts/${id}`);
-    const imgs = (p.images || []).length
-      ? `<div class="detail-gallery">${p.images.map(u =>
-          `<img src="${esc(u)}" alt="">`).join('')}</div>` : '';
+    const imgs = galleryHTML(p.images);
 
     const itin = p.itinerary && p.itinerary.stops
       ? `<div class="detail-itin">

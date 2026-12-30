@@ -1,6 +1,637 @@
 # Sessions 台账
 
 > 2026-12-29：小霁从 OpenCode 写前快照恢复历史台账，主体已抽查找回。用户已明确采信R2静态与179项回归证据，并批准坐标管线与天气接口基线补充写域；历史打回记录保留，不代表仍待批准。
+> （台账曾误覆盖后由小霁恢复；开头重复标题与说明已合并去重，内容未变。）
+
+## I3 布局与清单修复包（2026-12-30，用户批「可以」+「先执行」+「go on」）
+- 四包已并行派出，写域互斥：I3-A 画像文档重做（ses_d39c9ebbcffexP9KnmCZPQ4q2w，memory-panel.js/css + 新测试）；I3-B 聊天页布局（ses_d39c9ebb6ffefjNjQfF4LgmtWJ，app.js/chat.html/evidence.js + chat-layout 新测试 + us2 断言反转）；I3-C 后端 origin 引导缺口（ses_d39c9ebb5ffewODbFhiPgHhLYa，guidance.py/known_info.py + 新后端测试）；I3-D 清单 origin 条目（ses_d39c9ebb5ffd6pUftkKQige6nv，known-info.js/css + 新测试）。任务书 `dispatches/I3A–I3D`。
+- 全回后：orchestrator 只读核对写域 → 重建 dist → 重启 8010 供用户复验；本轮按用户指示不派旧包验收 reviewer。
+- I3-A 完成（9/9 先红后绿、全量前端 201/201、build 0、契约 14/14、主库缺席；画像改自然段落 + 逐节点击就地编辑含原文对照 + 独立编辑记录区；证据 `Temp/opencode/i3a/`）。I3-D 首派遇「model not supported」已重派（ses_d39c56fdeffev21edNYkGyQTFt）。
+- I3-D 完成（重派）：origin 作为清单普通条目（空槽位 +「填」入口），就地填写/修改/清空复用既有 K2 corrections 通道；9/9 先红后绿、全量前端 210/210、build 0、契约 14/14、主库缺席；证据 `Temp/opencode/i3d/`。待 I3-B、I3-C。
+- I3-B 完成：画像撤下聊天页、生成入口移 #trip 侧栏、来源改消息内行内编号 + `<details>` 来源卡（evidence.js 纯追加 renderInlineSourceCitations，冲突并列）、位置条挂载移除（天气卡保留）；新测试 5/5 先红后绿、us2 集成 3 处断言语义反转（用例数不变）、全量前端 201/201（其运行时点，I3-D 后为 210）、build 0、契约 14/14；偏离：app.js before 快照哈希与起点不一致（净 diff 9 hunks 逐处核对一致）；证据 `Temp/opencode/i3b/`。只剩 I3-C。
+- I3-C 完成：origin 进 GAP_FIELDS/missing（非阻塞、优先级 5）；guided 模式齐备+目的地已定+origin 缺失+未问过 → collect_single_constraint 单话题问一次；baseline 不问；新 12 用例先红后绿，相关 10 文件全绿，契约 14/14；全量仅 2 失败均非本次引入（test_city_pack_import GBK 环境项回退源文件仍失败；test_evidence_frontend 面板断言系 I3-B 合法删侧栏导致的过时前提）；证据 `Temp/opencode/i3c/`。
+- **I3-E 已派**（ses_d39ab9ea5ffeNkdHte4doUayOh）：① orchestrator.py 接线 mark_origin_asked（跨轮问过即止）；② test_evidence_frontend 过时面板断言按第 56 条决策更新（加反向断言保留牙齿）。写域仅两文件，≤10 分钟。任务书 `dispatches/I3E-origin-wiring-and-guard.md`。
+- I3-E 完成：orchestrator 5.5 节接线 `mark_origin_asked`（save_session 前写标记、随画像落库，其他分支不动）；test_evidence_frontend 面板断言改为反向断言（牙齿探针 6/6）；相关 pytest 89 passed、契约 14/14；编排探针 12/12（含拆接线反向失败证明承重、登录真实落库跨轮不重问）；证据 `Temp/opencode/i3e/`。偏离：编排级回归未固化为仓库用例（写域限两文件），建议后续补。
+- **I3 复验环境就绪**（ses_d39ef2211ffemV1GHDVIqCLpqb）：8010 新 PID 41996（无窗口 flags 同前），当前代码 + 最新 dist（chat/me 新 hash 命中），隔离演示库、主库缺席、chat_configured=true；冒烟含 `/api/session/92709c112501/known-info` 200 且 missing 出现 origin(p5, 非阻塞) 证实 I3-C 契约生效；证据 `Temp/opencode/014-i3-reverify/`。待用户复验五项；复验通过后：补编排级回归用例、严格隔离全量、勾 tasks/快照 53–58、收口。
+- 台账旧条目 ses_d39d5b678ffed5AZLa7dVHPlI2（014 全任务只读验收）已按用户指示取消。
+
+## ses_d39d5b678ffed5AZLa7dVHPlI2
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. 014全任务只读验收（已取消）**：用户改口「不要验收，先执行刚才的修复任务」；orchestrator 已中断该 reviewer，未产结论。
+### 留下的
+旧包验收撤销、待修复包通过后可重开；按用户新指令先补 014 新增范围任务书与任务拆分。
+### 状态
+已取消
+
+## 014 人工验收环境准备（2026-12-30，ses_d39ef2211ffemV1GHDVIqCLpqb）
+- 用户「准备环境，我人工验收」：派 coder 重新 `pnpm --dir web build`（dist 补上 014 前端）、停 8010 旧进程（013 时代 PID 39208）、复用 Temp 无窗口脚本用当前代码重启、隔离演示库 `g4-local-demo/wtt-demo.db`、不碰主库与 `.env`、冒烟 `/api/stats`（chat_configured）与 `/`、`/chat`、`/me`、`/api/weather` 及最新 dist 资源；证据 `Temp/opencode/014-demo-prep/`。真模型 `glm-4-flash`，用量由用户操作产生；人工验收不预设台词/步骤/预期。
+
+## 014 正式收口（2026-12-30）
+- 严格隔离全量复验 **2307/2307 全绿 exit 0**（439.22s，单次）：FIX-G 后原唯一残留 `test_guard_untouched_js_css_no_ltm_markers` 通过；前端 187/187、build 0、契约 14/14、OpenAPI baseline 未改；证据 `specs/014-frontend-presentation/validation-evidence.md`、`Temp/opencode/014-final-v2/`。
+- 保留项：014 人工验收待做（环境刚就绪）、自动记录总闸默认关、高德默认关、真实素材/细粒度导入待授权（015）、代码全部未提交（commit/push 待人批）。
+- FIX-G（ses_d3a037478ffesYpGxN1iTuOUSl）：`tests/test_memory_frontend.py` 守卫前提更新为扫描 `app/static/`、`app/templates/` 旧双路径目录不得出现 memory-panel；9 passed，app.js/memory-panel.js hash 未变，临时探针验证断言真实可失败（清理后恢复）；证据 `Temp/opencode/fixg/`。
+- 已续派 P13 coder（ses_d3a2606e5ffeSXThUuzDdBCY7c）用同一严格隔离守卫跑最终全量复验，结果追加 `validation-evidence.md` 与 `Temp/opencode/014-final-v2/`；预期 2307/2307，若仍有失败如实列。
+
+## 014 旧守卫裁决与修复（2026-12-30，人批「你把关」）
+- 裁决：选甲，更新守卫前提而非删断言——原守卫目标是防 010 时代「app/static + web/src 双路径并存」，该前提已随 FR-012/013（只维护 web/）过时；守卫改为检查「旧双路径目录不得重新出现 memory-panel 引用/文件」，保留保护意图与牙齿。已派 FIX-G（ses_d3a037478ffesYpGxN1iTuOUSl，写域仅 tests/test_memory_frontend.py，≤10 分钟），通过后严格隔离全量复验（预期 2307/2307 或 0 failed），014 全绿收口。
+- P11-B 完成（授权弹层 16/16、前端 174/174、build 0、契约 14/14，证据 `Temp/opencode/p11b/`）。
+- P12 完成（stability 13/13 先红后绿、全量前端 187/187、build 0、契约 14/14；9 缺陷+TDZ 全修，旧蓝旧灰独立 :root 清零、focus 补齐；偏离：超 15 分钟、4 共享文件 before 仅 hash 无全文快照、g4-cards 零改动、expired 语义定为成功读取后恢复；证据 `Temp/opencode/p12-us4/`）。
+- **P13 严格隔离全量已派**（ses_d3a2606e5ffeSXThUuzDdBCY7c）：复用 FULL-FINAL 守卫并精确放行测试自身回环，单次全量 15 分钟硬停，结果写 `specs/014-frontend-presentation/validation-evidence.md`。
+- **第二波合并 reviewer 已派**（ses_d3a2606e5ffdeEUaIdd1Zt8w6h）：只读验收 P10/I2/P11-A/P11-B/P12 写域、契约、TDZ 与缺陷修复真实性。
+- **reviewer 两次因平台 schema 错误（`minProperties...1>0`）无法启动**；orchestrator 按「该审就审」做只读代审并记录独立性限制（非独立 reviewer）。**代审结论（第二波，通过）**：git 终核 web/ 全部改动 17 M + 7 新测试，与 P10/I2/P11-A/P11-B/P12 写域一致无越权；memory-panel TDZ 已修（常量 :25 顶层声明在使用前、`__WTT_MEMORY_PANEL_HOSTED__` 托管标记避免与 I2 重复挂载）；known-info 非超时失败不再被吞、不清 expired（:315-356）；app.js 重试宿主不堆叠修复并入。
+- **唯一全量残留失败**：`tests/test_memory_frontend.py::test_guard_untouched_js_css_no_ltm_markers`（013 期守卫断言 web/src/app.js 不得含 memory-panel 子串，防双路径并存）；014 US2 已把画像面板合法集成进 app.js（动态 import），守卫前提已过时。**需人裁决**：更新守卫前提（改为只检查旧双路径目录 app/static / app/templates），或调整 app.js 集成方式；不建议删断言。
+
+## 014 串行推进（2026-12-30）
+- I2 完成（app.js 挂载 P10 组件，us2-integration 5/5 先红后绿、全量前端 169/169、build 0、契约 14/14、主库缺席；证据 `Temp/opencode/I2-us2/`）。
+- P11-B 完成（g4-cards 授权弹层 + app.js 接线，evidence-consent 16/16 先红后绿、全量前端 174/174、build 0、契约 14/14；证据 `Temp/opencode/p11b/`）。
+- **P12 已派**（ses_d3a4ac898ffeDOuTljvAHEMmsI）：US4 九缺陷全修 + 视觉清零 + **memory-panel TDZ 必修**（真实 me.html 路径不抛错），任务书 `dispatches/P12-us4-stability-visual.md`，≤15 分钟，多文件单写者串行。P12 通过后派 P13 严格隔离全量收口（允许测试自身本机回环），最后向用户收口 014。
+
+## 014 US2/US3 集成与第二波结果（2026-12-30）
+- I2 完成（app.js +224/-2，P10 画像/三态/位置/雨天组件挂真实页面，新集成 5/5 先红后绿、全量前端 169/169、build 0、契约 14/14、主库缺席；证据 `Temp/opencode/I2-us2/`）。
+- **新增挂账**：`web/src/memory-panel.js:362` 顶层自挂载块先于 `:369 PROFILE_DOC_DEFAULT_TITLE` 声明，存在既有 TDZ 隐患（真实 me.html 浏览器路径画像自挂载会抛错）；不在 I2 写域未修，I2 用启动期预热动态导入+空态兜底规避；**须在 P12（US4 稳定性）列为必修项**，验收需真实 me.html 路径不抛错。
+- P11-B 已派（ses_d3a5620ddffeyatceSTMqdaagq）：机构首次知情授权弹层与 app.js 接线，写域 g4-cards.js/app.js/追加 evidence-consent-014.test.js，≤15 分钟。P11-B 后串行 P12（含 memory-panel TDZ 修复、9 缺陷全修、视觉清零）→P13 严格隔离全量。
+
+## P11-A 完成（2026-12-30）
+- US3 独立文件部分：新增 evidence-consent-014.test.js（11/11 先红后绿）、evidence.js/place-images.js/browse.js 纯追加（出处七要素、冲突并列、平台聚合分、视频仅外链、图片降级纯文字）；全量前端 164/164、build 0；授权弹层未实现归 P11-B 串行；证据 `Temp/opencode/p11a-us3/`。
+- 仍待 I2（app.js 挂载 P10 组件）回报后串行派 P11-B（机构授权弹层，g4-cards/app.js/evidence-consent-014.test.js 单写者）→P12（US4）→P13 全量。
+
+## 014 第二波接线（2026-12-30）
+- P10 完成并回报（13/13 新测试、全量前端 153/153、build 0、契约 14/14、app.js 未动；组件级交付，页面挂载留集成）：证据 `Temp/opencode/P10-us2-profile-location-weather/`。
+- 已并行派两包：I2（ses_d3a723290ffed3thZzqdBTxEP9，app.js 唯一写者，挂载 P10 画像/三态/位置/雨天组件到真实页面 + us2-integration 先红后绿）；P11-A（ses_d3a72328fffexizFk27bTYHrkb，evidence.js/browse.js/place-images.js 独立文件，出处/聚合分/视频外链）。共享 g4-cards 授权弹层（US3 T021）与 g4-cards 缺陷修复（US4 T026）留下一波单写者串行，随后 P12 视觉与 P13 全量收口。
+
+## P10 已派（2026-12-30，ses_d3a8dd116ffe2cNWI5gC5YM2PG）
+- US2 画像/位置/天气：新测试 + memory-panel/me + g4-cards 雨天卡 + trip-view 位置入口；共享文件仅追加 US2 段，勿动 I1 已收口逻辑；≤15 分钟，先红后绿。P11/P12 待 P10 合并后按共享文件串行释放。
+
+## I1 集成接线验收（2026-12-30，orchestrator 只读代审）
+- reviewer 子代理两次因平台 schema 错误（`minProperties ... 1 > 0`）无法启动，orchestrator 按「该审就审」做只读核对并记录独立性限制（非独立 reviewer）。
+- **结论：通过（接缝与端到端接线层）**。git 终核 `web/` 仅 app.js/g4-cards.js/trip-view.js 三改 + 两测试新增（style/trip-map/trip-model 为 P1/P8 历史）；grep 证实 `presentTurn`(app.js:374)、`renderGenerateEntry`(325)、`renderAssumptions`(539)、`renderConfirmation`(477)、`applyNeedsConfirmation`(519)、`/api/itinerary/modify`(567) 均接入真实聊天流；读码确认非任务式门控（377-394）、确认四态与过期 revision 保护（492-533）、假设 onEdit 落地（535+）；EVIDENCE 记录集成 6/6 先红后绿、US1 5/5、全量前端 140/140、build 0、契约 14/14、主库缺席。
+- **保留偏离（不阻塞）**：`app/templates/chat.html` 无 G4 节点，JS 动态宿主 + 缺节点兜底；假设编辑经聊天流记录（无独立后端端点）。独立 reviewer 待平台恢复后可补审。
+- **下一步**：按写域串行释放 P10（US2）→P11（US3）→P12（US4），共享 app.js/g4-cards.js/trip-view.js 不并行抢写；P13 最终全量收口。
+- coder 报完成：仅 app.js/g4-cards.js/trip-view.js + 新增 us1-integration-014.test.js；exchangeChat/send 接入 presentTurn、非任务式倾听弱化入口、生成/假设/假设编辑挂载、needs_confirmation 四态与确认门控、onReorder→/api/itinerary/modify、统一转义层；集成 6/6（先红6fail）、US1 5/5、全量前端 140/140、build 0、契约 14/14、主库缺席；证据 `Temp/opencode/I1-us1-dom-integration/`。已声明偏离：app/templates/chat.html 尚无 G4 节点（JS 动态宿主兜底）、假设编辑经聊天流记录（无独立端点）。
+- 已派只读 reviewer ses_d3ab2026fffen2AJ7CGnWzlBzk 核验写域、接线真实性、转义与两项偏离是否阻塞；通过后才按共享文件串行释放 P10（US2）→P11（US3）→P12（US4）→P13。
+
+## P9 + I1（2026-12-30）
+- **P9 只读收口通过**：US1 5/5、全量前端 134/134、build 0、契约 14/14、主库缺席、仓库零写入；证据 `Temp/opencode/p9-us1/00-SUMMARY.md`。P7 纯呈现接缝与 P8 混合降级断言仍是已记录边界。
+- **I1 已派（ses_d3ac26402ffeqKkYhVwE1GMaPB）**：按 `dispatches/I1-us1-dom-integration.md` 串行接线 app.js/g4-cards.js/trip-view.js + 新增 `us1-integration-014.test.js`，把 presentTurn、生成/假设入口、确认弹窗、onReorder 接进真实 DOM/聊天流，补 XSS、四态与既有 134 不退化验收；≤15分钟。I1 通过后才按写域释放 P10（US2）→P11（US3）→P12（US4）→P13 全量收口；共享文件不并行抢写。
+
+## 014 Wave C 合并验收 + git 终核（2026-12-30）
+- reviewer 结论**通过（接缝/单测/构建层，0 行级阻塞）**：P5 g4-cards 生成/假设、P6 trip-view 拖拽/确认、P7 app.js presentTurn、P8 trip-map/model 用时参考，与合同 §2、data-model §1–2 一致；US1 5/5、前端 134/134、build 0。
+- git 终核 `git status --short -- web/`：恰为 app.js、g4-cards.js、style.css、trip-map.js、trip-model.js、trip-view.js 六改 + g4-actions-014.test.js、helpers-014.js 两新增；无其他 web/tests、baseline、后端越权。P6/P8 Temp 证据目录缺失，以工作区终核 + P7 并发记录 + 全绿测试佐证，记录为证据瑕疵不阻塞。
+- **集成挂账（US1 仅接缝级完成，非端到端）**：presentTurn 未被 exchangeChat/send 调用；renderGenerateEntry/renderAssumptions 未挂载；renderConfirmation/applyNeedsConfirmation 未接真实 needs_confirmation；需统一转义层并补 XSS 用例；renderAssumptions 的 onEdit 落地。派 I1 集成接线包（app.js/g4-cards.js/trip-view.js 单写者），**先于 P10/P11/P12**（共享文件串行）。P9 只读收口在跑（ses_d3ad88d10ffexfrsQsacH6cc12）。
+
+## 014 人工验收反馈（2026-12-30，用户 /chat 页）
+- 用户提出四条布局/认知问题（快照已追加第 53–56 条）：① 旅行画像出现在聊天页增加认知负担（I2 动态宿主兜底把画像挂进聊天页）；② 出发位置应与已获知信息清单并列，而非单独列在输出框上方（I2 挂载位置）；③ 生成行程按钮应放侧边栏而非聊天框（I1 挂载位置）；④ 「来源与交叉验证」不应是独立常驻侧栏，应只在 AI 回复消息内作可展开引用（G4 时期曾「默认展开」并经用户验收，本条为新方向，覆盖旧决策）。UI 调研佐证：主流模式为行内编号引用+可展开来源卡（Perplexity/ChatGPT），侧栏仅适合多来源答案且移动端折叠为计数。
+- 用户在 /me 页追加反馈（快照第 57 条）：画像呈现是「巨长无比的列表」，不是可编辑、可读、自然的 md 文档，局部修改不符「整篇检查、发现不对改那一处」；已调研 Gemini：Memory summary 按主题组织的自然语言摘要，单条目 More→Edit/Delete，另有 Memory history 变更历史与 Instructions 区；Settings→Personal Intelligence→Memory summary。
+- 用户进一步细化位置语义（快照第 58 条）：出发位置不是与清单「并列」的独立部件，而是**已获知信息清单的组成字段**，应自然融入清单条目；引导式提问在推荐模式下把出发位置列为可选信息缺口按需询问，用户也可在清单内直接输入/修改/清空。
+- 已落快照第 53–58 条；待用户确认布局与清单语义调整包（I3，含后端引导策略与清单字段扩展）再动代码，不擅自改。
+
+## 014 后续 Wave 规划与免审边界（2026-12-30）
+- 用户「持续推进，优先并行，授权你自己决定哪些代码免审」。**免审边界**：orchestrator 不自行裁量免审；免审标注权在人。已向用户说明：可给人定免审范围规则（如只读/测试夹具/证据文档免审、web/src 与 app 业务不免审）或逐包批「免审」；在此之前业务包继续 coder→合并 reviewer，只读/测试/证据类合并轻量审。
+- 用户后拍板「算了，你该审就审吧」：不搞免审授权，业务包一律走 coder→reviewer 合并验收，只读/测试/证据类合并轻量审。
+- 用户「持续推进，优先并行，授权你自己决定哪些代码免审」。**免审边界**：orchestrator 不自行裁量免审；免审标注权在人。已向用户说明：可给人定免审范围规则（如只读/测试夹具/证据文档免审、web/src 与 app 业务不免审）或逐包批「免审」；在此之前业务包继续 coder→合并 reviewer，只读/测试/证据类合并轻量审。
+- 后续任务书已落 `specs/014-frontend-presentation/dispatches/`：P10（US2 画像/位置/天气，memory-panel/me/g4-cards/trip-view）、P11（US3 证据/视频/机构授权，evidence/browse/place-images/g4-cards/app.js）、P12（US4 稳定性与视觉，app.js/known-info/g4-cards/CSS/admin.html）、P13（契约收口+严格隔离全量+人工验收准备）。共享 app.js/g4-cards.js/trip-view.js/style.css 按写域串行，不盲目同批。
+- Wave C（P5/P6/P7/P8）已全部回报，US1 5/5、前端 134/134、build 0；P9 只读收口已派 ses_d3ad88d10ffexfrsQsacH6cc12。P7 边界：presentTurn 纯呈现未接实际 DOM 聊天流，留集成后续，不宣称端到端接通。
+
+## ses_d3ad88d10ffexfrsQsacH6cc12
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P9 US1 只读收口回归（T011）
+### 做了什么
+**1. 派发**：只读跑 g4-actions-014 + 全量 web 单测 + build + 前端/OpenAPI 契约，留 Temp/p9-us1 证据；不改业务/测试；如实记录 P7 纯呈现接缝与 P8 后续建议。
+### 留下的
+待回报；Wave C 合并 reviewer 与 P9 结论齐后再按写域释放 P10–P13。
+### 状态
+进行中
+
+## 外部评审归档 + 014 Wave C 收口（2026-12-30）
+- weige881 Issue #1 第二轮前端长评已整理落盘 `docs/research/external-frontend-review-issue1-brief.md`（来源 comment 8183370097 之后，2026-12-30T03:16:19Z）；用户决定 014 不吸收为范围、不引代码/素材，留待 015 specify 统一处理；对方明确技术评审不授予复用许可。
+- 014 Wave C 四包 P5/P6/P7/P8 均已回报完成：US1 测试 5/5、全量前端 134/134、build exit 0；P7 边界——`presentTurn` 为纯呈现接缝，未接 `exchangeChat`/`send` 实际 DOM 聊天流，真实 mode 门控留集成确认；P9 收口未派。P7/P8 子节状态待合并验收后统一补记。
+
+## 外部线 · weige881/WhereToTravel#1 作者第二轮前端评审回复（2026-12-30，comment 8183370097 之后）
+- **时间**：2026-12-30 | **来源**：weige881（OWNER），用户告知「Issue回复了，你查收」；只读拉取，未回复/未评论/未合并。
+- **要点**：① 赞成 A 原生 JS/CSS+Vite 多页+卡片注册表、接口先冻结，离线页/盲评留 B；建议第一轮只做「我好累→只聊聊/看河边，停在照片也算成功」单场景。② 视觉判断：布局交互七成、图片内容三成（非实验结论）；首屏双插画+38 实景照分工，建议 A 自有素材做有图/无图小对照；发现页/对话页/U-05 细化，给可量化对比度修复 `#74837F`(3.97:1)→`#596B63`(5.66:1)。③ 六交互验收建议：生成入口状态切换与防连点/重新生成保留原路线/失败可返回；拖拽+上下移动+撤销+地图编号同步；md 画像按节编辑、显示来源与前后差异、版本冲突留草稿、关闭 HTML 与远程图片；机构授权给「仅这次/本次会话信任/留在本地」、默认不勾、可撤回、字段或版本变更重问、拒绝零外发；雨天同屏列替换站与时间费用、采纳才更新、手动改序后旧预览失效；外链视频跟地点走、标平台与新窗口、只展示已核验链接。④ 实现/成本：B 无密钥本地、云确认标记不替代机构授权、AI_MAX_REQUESTS=120、并发2、搜索 A 已有每会话3+登录每天20，建议加跨进程总预算与分账；两个口语反例（泛称保留家人、明确暂缓优先于「随便」；「和家里人散步」误说爸妈、「先不排随便聊」仍推地点）；B 清单生成器 20 组 332 项与仓内一致、129/129；B 40 次北邮请求 36 业务通过/43,853 tokens，A 抽取与回复分开调用分别统计，Search-Std 100 次约 1 元。⑤ 素材：A 图片校验仅 CC BY 4.0/CC0，B 38 张仅 3 张匹配（亮马河/朝阳公园 CC0、先农坛 CC BY 4.0），23 BY-SA 与 12 旧版 BY 不进；地图 ODbL、字体 OFL、Open-Meteo 非商业 CC BY 4.0 与限额。⑥ 合作边界：技术评审不授予代码/插画/品牌/素材复用许可，借鉴具体视觉或移植文件须逐项确认；建议先用 A 自有素材在 390/1440 走「只看图不排程、拒绝外发、改序后取消雨天预览」三路径再定补图。
+- **对 014 影响**：与已冻结 US1–US4 大体同向，可吸收为验收细化（对比度具体值、两口语反例、授权三选项、雨天预览改序失效、画像关闭 HTML/远程图片、搜索跨进程预算）；不改变独立推进、不构成素材/代码授权；是否回复 Issue 或吸收哪些条目待人决定。
+
+## 014 首批 fan out（2026-12-30，用户「先做014，go，fan out」）
+- 9 份任务书已落 `specs/014-frontend-presentation/dispatches/`：P0（基线只读）、P1（style.css token）、P2（前后端测试夹具 helpers-014.js）、P4（US1 测试先行）、P5（生成入口+g4-cards）、P6（拖拽改序+trip-view）、P7（模式动作+app.js）、P8（用时参考 trip-map/model）、P9（US1 收口）。
+- Wave A 三条并行：P0 ∥ P1 ∥ P2；Wave B=P4 先红；Wave C=P5 ∥ P6 ∥ P7 ∥ P8；Wave D=P9。
+
+## ses_d3b118dd7ffdmMGIEANCjWFBYO
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P5 生成/重新生成入口与假设说明（T007，仅 web/src/g4-cards.js）
+### 做了什么
+**1. 派发**：按 P4 测试头部接口契约实现 `generateEntryPresentation`/`renderGenerateEntry`/`renderAssumptions` 等；Wave C 与 P6、P7、P8 并行。
+**2. 收口**：g4-cards.js +95 行（只加三个导出，textContent 转义）；US1①② 断言 2/2 通过、build exit 0、既有 g4-cards 24 项通过；其余 3 项失败属 P6/P7 未完成；证据 `Temp/opencode/p5-014/`。
+### 留下的
+待 P6、P7 完成后由 P9 统一跑 US1 收口。
+### 状态
+已结束（待合并验收）
+
+## ses_d3b118dd4ffecbcACV7AAu7vBy
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P6 拖拽改序与确认弹窗（T008，仅 web/src/trip-view.js）
+### 做了什么
+**1. 派发**：按 P4 测试接口契约实现 `buildReorderPayload`/`renderConfirmation`/`applyNeedsConfirmation` 等；写域仅 trip-view.js。
+**2. 收口**：trip-view.js +221/-3，拖拽+上下移动、按 (name,city) 防串、确认弹层 textContent 转义、未确认不改顺序、`onReorder` 强意图钩子；US1 测试 5/5 全绿、build exit 0；证据 `Temp/p6-014/`。
+### 留下的
+P7/P8 完成后由 P9 统一收口；`onReorder` 接后端修改接口与确认/取消端到端留后续接缝。
+### 状态
+已结束（待合并验收）
+
+## ses_d3b118dcbffe3v60plyHxJ16l5
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P7 每轮模式与动作呈现（T009，仅 web/src/app.js）
+### 做了什么
+**1. 派发**：按 P4 测试接口契约实现 `presentTurn` 等；非任务式不弹卡、显式推荐立即响应、普通聊天保持既有响应键；app.js 唯一写入者。
+### 留下的
+待回报。
+### 状态
+进行中
+
+## ses_d3b118dc8ffeorccAiolRNMSd8
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P8 用时参考呈现核对（T010，web/src/trip-map.js、trip-model.js）
+### 做了什么
+**1. 派发**：核对站点顺序与地图一致，`time_basis` 显示「用时参考」，精准结果逐段标源；无需改动也须留核对证据。
+### 留下的
+待回报。
+### 状态
+进行中
+
+## ses_d3b13df79ffeYROp2OkQK9y1Lt
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P4 US1 测试先行（T006，新增 web/tests/g4-actions-014.test.js，先红）
+### 做了什么
+**1. 派发**：P1、P2 已完成，进入 Wave B；写域仅新测试文件，复用 helpers-014.js，覆盖 US1 五场景与 data-model 指定字段，确认 FAIL。
+**2. 收口**：新增 `web/tests/g4-actions-014.test.js`（5 tests），运行 **5 tests / 0 pass / 5 fail**（red，缺 `generateEntryPresentation`/`buildReorderPayload`/`presentTurn` 等导出）；文件头注明供 P5/P6/P7 对齐的导出接口；未改业务/夹具/既有测试；red 日志 `Temp/opencode/p4-us1-red.log`。
+### 留下的
+已开 Wave C 四条并行 P5∥P6∥P7∥P8 按接口契约实现。
+### 状态
+已结束（red 达成）
+
+## ses_d3b157dc7ffe8ZZj3aYVzk47co
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P0 014 只读基线核对（7入口/53路径/build/Node单测/无主库/契约映射/无外部CDN）
+### 做了什么
+**1. 派发**：写域仅新增 `specs/014-frontend-presentation/baseline-snapshot.md`；不重跑全量，引用 013 full-regression-final。
+**2. 收口**：三项判据满足——7 入口一致、OpenAPI 53 路径、`pnpm --dir web build` exit 0、Node 129/129、前端契约 12 passed + OpenAPI 2 passed、`data/wtt.db` 不存在、无外部 CDN 与框架依赖；记录 7 处 013↔014 契约映射缺口（G1–G7）；快照 `specs/014-frontend-presentation/baseline-snapshot.md`。
+### 留下的
+G1/G2/G3/G5/G6 字段名与口径已补入 `specs/014-frontend-presentation/contracts/frontend-presentation-contracts.md`（time_basis、assumptions、before、weather_backup_adopted、consent_expires_at）；G4 标注为既有基线字段；G7 注明 013 §2 旧计数 50 为历史记录、现行为 53。
+### 状态
+已结束（待合并验收）
+
+## ses_d3b157dc7ffdHs4fBhA1MVbWOS
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P1 公共样式 token 冻结（T003，仅 web/src/style.css）
+### 做了什么
+**1. 派发**：确认/冻结 :root 单点纸色深绿 token 与公共变量，不改视觉基线；build+Node+前端契约验证。
+**2. 收口**：在 `:root` 块内追加 014 公共控件变量（卡片/按钮状态/聚焦环 `--focus-ring*`），全部别名引用既有色值与尺寸，既有色值/对比度基线与规则零改；仍单一 `:root`，无新增旧蓝旧灰；`pnpm --dir web build` exit 0、Node 129/129、前端契约 12 passed；证据 `Temp/014-p1-style-20261230-110740/`。
+### 留下的
+各 US 任务可直接复用新公共变量名；T027/T028 收尾统一用 `--focus-ring*` 处理键盘聚焦。
+### 状态
+已结束（待合并验收）
+
+## ses_d3b157dc6ffelxjU4HNMuIP8fE
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：P2 离线前端测试夹具（T004，新增 web/tests/helpers-014.js）
+### 做了什么
+**1. 派发**：按 data-model 六类实体做合法/非法样例夹具，纯离线自检。
+**2. 收口**：新增 `web/tests/helpers-014.js`（六类实体 valid/invalid 样例 + 离线 DOM/事件夹具 + installOfflineFetch 假后端 + 内置自检）；自检 exit 0（17 合法 + 28 非法通过）、原有 Node 129/129 不受影响；未改其他文件。
+### 留下的
+P4 起可直接 import helpers-014.js；位置夹具「已清空」样例标 skipValidation，后续可补 isEmpty 分支。
+### 状态
+已结束（待合并验收）
+
+## 013 收口（2026-12-30，人批「收口013」= 采纳甲）
+- **结论**：013「两仓迁移整合 · 后端契约与数据层」正式收口。人接受最终严格隔离全量 `2306 passed / 1 failed` 中唯一红项为 Temp 验收守卫对本机回环的误拦（非产品/测试/业务外联缺陷），不再重跑形式全绿；29 项业务/契约失败全部修复并通过，旧 R5a 46 例最终代码 46 passed，三包合并验收 0 阻塞，AMAP-1 真实3/3请求与两轮安全返工结案。
+- **台账**：`specs/013-two-repo-integration/tasks.md` 33/34 `[X]`；**T034 真模型联调与人工验收证据保持 `[ ]`**（未出 013 专项真模型验收证据，也未获人批豁免；按宪法须另补或人批豁免）。
+- **保留项**：自动记录平台总闸默认关闭（待修宪后开）；高德精准路线默认关闭、适配器就绪（商业授权/默认联网未批）；8010 演示 PID 39208、隔离库、chat_configured=true；全量 1 项守卫误拦留档不掩盖。
+- **下一步**：014 前端独立推进，发 `/speckit.specify` 建规格。
+
+## 013 最终严格隔离全量结果（2026-12-30，ses_d3d2c4a50ffeBrXxW41f447K0X 第三轮）
+- **结果**：2307 collected / **2306 passed / 1 failed** / 0 skipped，exit 1，460.66s，未超时无后台；29 项业务/契约失败本次全部通过（FULL-FIX-A/B/C 三包 + 合并验收），R5a 46 例最终代码 46 passed。
+- **唯一红项**：`tests/test_agent_testbench.py::test_unsaved_form_over_real_loopback_http`——Temp 守卫 `guarded_create_connection` 已识别本机回环，但底层 `socket.connect` 审计钩子只认 `_fallback_socketpair` 栈，误抛 `audit_socket_connect` 致测试业务层 `ok=False`；属**验收脚本守卫白名单不完整**，非产品/测试/业务外联缺陷；未放宽守卫、未改断言、按单次全量约定未自行重跑。证据 `Temp/opencode/FULL-FINAL-20261230/`、`specs/013-two-repo-integration/full-regression-final.md`；200 受保护文件 hash 零变化、`.env` hash 不变、主库缺席。
+- **待用户拍板**：甲 接受证据归类（环境守卫误拦，非产品缺陷），013 业务/测试侧收口，不再为形式 0 failed 重跑 8 分钟全量；乙 修 Temp 守卫回环白名单后再跑一次严格全量拿形式全绿。
+
+## 013 最终全量收口进行中（2026-12-30，续 ses_d3d2c4a50ffeBrXxW41f447K0X）
+- FULL-FIX-A/B/C 合并验收**通过**（0阻塞），29业务/契约失败已覆盖；最终全量启动器精确放行 `test_unsaved_form_over_real_loopback_http` 本机回环与 `_fallback_socketpair`，其余防线全拒；单次全量15分钟硬停，前后hash/.env字节hash/主库缺席留证，结果写 `full-regression-final.md`。有残留失败据实归因不放宽。
+
+## ses_d3ceffce5ffeEv1v1sKdmXvgTN
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. FULL-FIX-A/B/C合并验收**：A仅orchestrator缺表降级与legacy_missing不清空tools；B仅correction_guard/corrections收窄primary锚点+旧墓碑；C仅四测试文件10点迁移（372pass0fail，无删用例/恒真）。证据 `<LOCAL_TMP>/FULL-FIX-{A,B,C}.../`；判能否覆盖FULL-1全量30项（回环守卫1项最终全量允许本机回环HTTP）。
+### 留下的
+通过后才重跑严格隔离全量收口；不宣称全绿。
+### 状态
+进行中
+
+## ses_d3cf68eb3ffepHkkeqn67cERMK
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. FULL-FIX-C**：按用户1甲/3甲/4甲迁移测试侧断言（additive 9键、external机构授权两段、1甲衍生4项），仅5个测试文件，严禁删用例或放恒真，≤15分钟。
+### 留下的
+待结果；全部业务修复A/B已落地并验证，待C完成后重跑严格隔离全量收口。
+### 状态
+进行中
+
+## ses_d3cfc700bffe21mT179AJMAFrb
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. FULL-FIX-A**：按用户2甲恢复缺表降级（C组3）与收窄工具门控（D组13：仅明确non_task/显式只聊聊限制工具，legacy_missing不清空），仅orchestrator/policies；定向验证、不改旧断言，≤15分钟。
+### 留下的
+待结果；3甲/4甲测试迁移待业务修复后串行。
+### 状态
+进行中
+
+## ses_d3cfc700affeKWPMdl5vzvGzdf
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. FULL-FIX-B**：按用户1甲收窄纠正锚点为仅primary确认单值、列表恢复旧墓碑语义（只拦旧值放行新值）并修列表传参；仅correction_guard/corrections，定向B11+C:563，≤15分钟。
+**2. 收口**：222 passed / 2 failed——B组11项、C组4项、US1 10、US3 22、墓碑53、画像125全绿；2失败为 `test_013_priority_matrix.py::test_real_correction_blocks_third_model_value_but_allows_current_request[replace/clear]`（013期间T-U1C-P新增断言要求destination纠正后冻结整字段拦第三个模型值，与1甲「普通字段放行新值」及B组test_tombstone_new_scalar_value_allowed直接互斥），未擅改断言如实上报，需按1甲迁移这2项013断言。
+### 留下的
+证据 `<LOCAL_TMP>/FULL-FIX-B-20261230/`；待确认迁移2项断言、等A包、再做3甲/4甲迁移与全量。
+### 状态
+进行中
+
+## ses_d3d1e4da0ffeoufb6GQ0nD9wlC
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. 全量失败归因A组**：只读定位画像纠正锁4项（临时库无attractions表）与纠正墓碑11项（缺字段/空字典）根因，写 full-regression-fix-plan-a.md；区分真实回归/夹具/契约迁移，不删断言。
+### 留下的
+待回报。
+### 状态
+进行中
+
+## ses_d3d1e4da0ffdUqIjs3CEn0UP5p
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. 全量失败归因B组**：只读定位搜索编排10+搜索安全3（工具列表空）与智能体身份1（delegated_to.kind local vs external）根因，重点查 R5b1 模式门控与 R5a/R5b 授权接线；写 full-regression-fix-plan-b.md。
+**2. 收口**：三类需人决策——D：旧 FakeLLM 无 mode 判断→legacy_missing 标 non_task→R5b1 把行程动作授权门套到全部工具致 web_search/generate_itinerary 被清空（真实行为变化，是否允许 legacy_missing/non_task 下执行 web_search 需拍板）；E：`routers/chat.py:132-145` 在 tool_calls 非空时追加 5 个 additive 字段致旧 9 键严格断言失败（修响应还是迁移旧测试键集合需拍板）；A：`test_agent_identity.py` fixture 无 row 无 consent，R5a/R5b 首次知情授权要求合法 row+consent 否则降级 local（契约迁移，需拍板）。
+### 留下的
+待回报。
+### 状态
+进行中
+
+## FULL-1 正式全量回归结果（2026-12-30，ses_d3d2c4a50ffeBrXxW41f447K0X 第二轮）
+- **结论**：修正 Temp 守卫后单次全量完成：2307 collected、**2277 passed / 30 failed / 0 skipped**、exit 1、509.79s；三防线自检全拒（外联/DNS/HTTP/真实OpenAI/工作区SQLite/.env读取），测试阶段真实OpenAI 0、工作区SQLite 0；socketpair 内部回环例外 643 次；200 受保护文件 hash 前后零变化；`.env` hash 不变；主库前后缺席。证据 `Temp/opencode/FULL1-isolated-20261230/`，报告 `specs/013-two-repo-integration/full-regression-isolated.md`。
+- **30 失败分组**：A 与候选 29 项相同——智能体身份 1（delegated_to.kind 返回 local 期待 external）、纠正墓碑 11（多缺字段/空字典，需定位契约）、画像纠正锁 4（临时库无 attractions 表，`cities.list_cities` 报 no such table，夹具初始化候选）、搜索工具编排 10（工具调用空或未提供 web_search/generate_itinerary）、搜索安全 3；B 新增 1 = `test_agent_testbench.py::test_unsaved_form_over_real_loopback_http` 被守卫拦测试自身回环 HTTP（非业务外联，未放宽守卫）。
+- **旧 R5a 46 例**：全部被本次全量覆盖，46 passed、0 failed、0 缺失（闭合 R5b2 终审残留提醒）。
+- **边界**：不宣称 29 项为 013 前既有失败；历史 90 项中其余 61 项未由本次全量逐一对照。下一步按组归因修复（先临时库缺表 4 项 → 纠正墓碑 11 → 搜索编排/安全 13 → 身份 1 → 回环守卫测试归类）。
+
+## ses_d3d38fe9affeGCiOIouplQc1Ge
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5b2合并终审**：三项闭合签收——严格投影与旁路修复按构造组合无冲突（L438-531/559-568，32例全绿）；确认/拒绝/多时间优先级与最新手改语义一致（119台账对账119=72+95−48）；写域证据自洽（194→194与347→347同面，缓存差额自洽）。旧16同源nodeid逐条相同、legacy16 16 passed。
+### 留下的
+**通过**。1条残留风险：R5a 46例（trust22+contract10+priority14）最后一次执行在旁路修复前hash，建议全量归因收口时对最终代码复跑 boundaries-r5a 119例闭合，无需打回。R5b2闭环进入全量归因收口。
+### 状态
+已结束（通过）
+
+## ses_d3d2c4a50ffeBrXxW41f447K0X
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. FULL-1正式隔离复核**：前次全量2278pass/29fail不具备严格隔离、擅动.env虽hash恢复也不追认；新任务 `dispatches/FULL-1-isolated-regression.md` 禁止移动改.env，应用导入前进程内屏蔽读取/网络模型主库守卫先自检，再单次全量，15分钟硬停；业务快照漂移报告无效。
+### 留下的
+前次full-regression-audit.md只作候选29失败清单，不当最终验收；不再将自动测试故障归为过时断言。**第二轮**：首跑守卫在 Windows 给 socket.socket 加 sendmsg 导致 openai 导入 os.sysconf 异常，pytest 未启动（200 文件 hash 无漂移、.env 不变、主库缺席）；已续接同 coder 参照已验 R5b2F 守卫写法修正 Temp 启动器后按原要求单次重跑全量，15 分钟硬停。
+### 状态
+进行中
+
+## ses_d3d38fe9affdUcMvpLbSALgCZ8
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. 全量回归只读归因**：在最新工作区快照重跑全量（禁网/FakeLLM/.env屏蔽/临时库/主库缺席），逐项归因历史90失败：并行串扰自愈、真实回归、既有失败三类；写域仅 full-regression-audit.md，先存受保护文件hash，执行前后对比。
+### 留下的
+待回报；归因后按最小写域串行修复，不并行抢共享文件。
+### 状态
+进行中
+
+## ses_d3d410eb5fferGVwMtw1JiTuKI
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. AMAP-1证据链结案复核**：8文件after哈希与before-hashes逐行一致、结构化字段自洽、AMAP-1目录无多余、时间与零真实请求边界多源一致；原证据未覆盖声明如实。
+### 留下的
+AMAP-1及两轮返工正式闭合；适配器就绪但默认关闭，是否启用待人另行批准。全量90失败与商业授权不在此结论内。
+### 状态
+已结束（结案通过）
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. AMAP-1证据链结案复核**：coder补 after-hashes-amap1.txt 与 hash-compare-amap1.json（8/8一致），证据目录 `<LOCAL_TMP>/AMAP-1-review-fix/`；已派只读结案判定，不扩大为商业授权或默认联网批准。
+### 留下的
+AMAP-1实现与真实3/3请求均已独立验收；待结案结论。
+### 状态
+进行中
+
+## ses_d3d427904ffeQjtGYvuO7hgOHX
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. AMAP-1证据补哈希**：reviewer认可代码/测试闭环，仅缺原AMAP-1 8证据文件after哈希；≤3分钟纯离线重算并逐行对比before-hashes.txt，不改原证据、零真实请求。
+### 留下的
+若任一不一致立即停报；补证后复审结案。
+### 状态
+进行中
+
+## ses_d3d443888ffeUCHo06Rmql7a47
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. AMAP-1安全返工复审**：coder去from None并在except外抛新异常、status!=200不读正文降级，6条chain_hygiene真实直调断言__context__ None不含key/响应体；离线30+定向112 passed exit0、真实请求0、原AMAP-1证据hash未变；证据 `<LOCAL_TMP>/AMAP-1-review-fix/`，已派只读源码审。
+### 留下的
+通过仅闭合本返工；默认联网与商业授权未批。
+### 状态
+进行中
+
+## ses_d3d4731a2ffe22JWFlTmstlYfE
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. AMAP-1安全返工**：reviewer认可3/3真实请求与功能/预算，但发现from None仅隐藏traceback，异常__context__仍持有带Key的HTTPError.url/JSONDecodeError.doc；仅amap_route.py+测试补异常链脱敏与status!=200显式降级，本轮零真实请求，限10分钟。
+### 留下的
+真实3次请求证据已封存且不重跑；通过后才可讨论是否启用默认联网与商业授权。
+### 状态
+进行中
+
+## ses_d3d4996e9ffeQmTGLVdUA1nYou
+- **时间**：2026-12-30 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. AMAP-1验收**：coder报3/3真实步行请求HTTP200、24离线+106定向通过、8证据文件Key0/带Key URL0/Traceback0，公开来源「高德路线」local_leg；证据 `<LOCAL_TMP>/AMAP-1/`，已派只读核验，不执行不读.env。
+### 留下的
+通过不表示商业授权或默认联网启用已批；真实请求预算需单独批准。
+### 状态
+进行中
+
+## ses_d3d4f0debffe0Yt49weiWi22Wj
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：AMAP-1 高德真实路线适配器 + 单城3站最多3次真实请求受限联调；用户已写入环境变量并批准「测试吧」
+### 做了什么
+**1. 派发**：按 `dispatches/AMAP-1-amap-adapter-and-limited-check.md`，仅route_estimate.py+amap_route.py+新测试；Key仅从PRECISE_ROUTE_API_KEY读取严禁打印/入日志；离线假传输+最多3次真实步行请求，超时≤3秒，公开来源「高德路线」、内部键不透传；默认开关仍关。
+### 留下的
+待回报；真实请求数与消耗须脱敏核对，不宣称实时路况或全量通过。
+### 状态
+进行中
+
+## ses_d3d6c9347ffeozSIP4qbR3yvkv
+- **时间**：2026-12-30 | **模型 / 来源**：coder subagent
+- **任务**：013 人工验收环境就绪——停旧 8010（013 前代码）并用当前工作区代码重启，隔离演示库、不读密钥、coder 不发起真实模型调用；冒烟含新增 /api/weather 与旧接口抽检。
+### 做了什么
+**1. 派发**：用户批准验收切分（现有界面验收对话类能力，界面类留 014）与环境重启。防闪窗 flags 必须保留；证据留 Temp。
+### 留下的
+环境已就绪：旧PID41128停止，新PID39208；当前工作区代码+Temp隔离演示库+既有web/dist，chat_configured=true。stats、首页、chat、weather、attractions、health均200，weather无坐标安全降级；GET itinerary为405（接口仅POST，未调用生成）。无真实模型调用、不改.env/构建，主库不存在。证据 `<LOCAL_TMP>/g4-local-8010-013-launch-info.json`、`g4-local-8010-013-smoke.json`、runtime-assert与服务日志。已交用户自由体验；全量回归及自动记忆总闸仍未收口，不声称最终验收。
+### 状态
+进行中
+
+## ses_d3d767ca3ffe1hWItNXvon31vb
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+- **任务**：R5b2F 定点验收
+### 做了什么
+**1. 派发**：只读核对 `R5b2F-20261229-235707/` 证据与仓库现状一致性。
+**2. 收口**：结论**通过**（仅限本任务书，013 不宣称全量）——347 hash 仅两授权目标变化；投影基于 `from_dict` 字符串化**之前**的原始 snapshot 构建模型上下文，`SimpleNamespace` 默认值不清洗不回写持久快照；dict 形 name/city 在 json 序列化前即被丢弃，无字符串化旁路。四真实 chat/FakeModel 用例（2×2 name/city×baseline/guided）断言全部模型 messages 不含 `owner_user_id` 键与值，语义保持、输入不被篡改；32/16/45/93 passed，exit 0；禁网守卫（socketpair 内部回环必要例外如实披露）、OpenAI 构造拦截计数 1 次如实申报、主库前后不存在。
+### 留下的
+低危观察：守卫回环例外复用勿放宽；首轮失败日志已留档；定点范围仅模型上下文支路，持久/界面回传字符串化不属本修复授权。
+### 状态
+已结束（通过）
+
+## ses_d3da39aafffed4OGBsR6CDrBcv
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. US2证据分类单点核对**：REV2明确196=192窗口前/3并行窗口内/1窗口后台账；原证据保留original-rev1，hash/mtime/bytes未变。仅关闭计数分类问题，不重审已认可25+169+1结果。
+### 留下的
+**通过**：REV2三段分类196=192/3/1闭合，sessions.md窗口后更新不再误归因，original-rev1保留且原值未改，未构造起点快照；与此前已认可25+169+1通过证据一起关闭T-U2E验收，主调度勾T022。全量90失败与其他未验能力不纳此结论。
+### 状态
+进行中
+
+## ses_d3d7b21e0ffe9PVkYONn5U7GSB
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5b2F**：两轮打回已上报并获用户明确批准，按 `dispatches/R5b2F-raw-state-validation.md` 修主站点原始name/city嵌套经str化旁路，仅原两文件，限10分钟；完整chat messages纯所有权键值攻击回归，不混坐标掩盖问题。
+### 留下的
+独立reviewer复审后才放行；旧16与119绿数不抵消安全缺口。
+### 状态
+进行中
+
+## ses_d3d833094ffep5j82GFIEEnSXE
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5b2第一轮返工复审**：严格逐叶投影与旧摘要旁路修复，真实chat嵌套注入/确认拒绝/多时间与再手改测试；原16+119定向通过，本轮194全业务文件仅两允许文件变化，before衔接上轮after。证据 `<LOCAL_TMP>/r5b2-rework-20261229-234150/`。
+### 留下的
+历史起点无全域hash如实保留，非伪造；待源码级复审再全量。
+### 状态
+进行中
+
+## ses_d3d892c28ffexA0lAg4jZlzRei
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5b2第一轮返工**：reviewer发现合法叶子(order/duration/indoor)可携嵌套对象泄漏、相对确认/手改语义证据不足及旧实现全域before缺失；原两文件写域补严格标量/枚举投影、真实chat嵌套攻击与确认多记录测试，本轮先采全app/tests/wtt_core清单hash，限10分钟。
+### 留下的
+历史缺起点hash如实保留不伪造；原16通过不抵消投影安全缺口。
+### 状态
+进行中
+
+## ses_d3d8a5444ffetutCmi3R5Jom9D
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5b2验收**：coder仅orchestrator+4新prompt测试，业务白名单投影保留真实状态；旧16全通过+95边界/R5a通过exit0，禁网/仓库库尝试0；证据 `<LOCAL_TMP>/r5b2_evidence/`，已派审确认必要时间/版本语义不丢。
+### 留下的
+通过后再统一定向/全量收口，历史90失败不能自动认定已清。
+### 状态
+进行中
+
+## ses_d3d8e0e62ffeZYZWDsDVlCkyMU
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5b2**：R5b1根因A通过（15旧恢复+91边界/R5a通过），串行修最后随机session_id污染模型状态对照，仅orchestrator+新prompt投影测试，限10分钟；保留真实行程业务状态，不删旧断言。
+### 留下的
+根因A复审只覆盖对应包，不代表原16已全绿；本包需原16+新增/R5a模式定向回归。
+### 状态
+进行中
+
+## ses_d3d8f9651ffeqsnF8tOzRPchUB
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5b1验收**：根因A修复旧16恢复15、剩动态prompt1项留R5b2；模式边界19+R5a72合91passed，禁网0/库连接0/快照稳；证据 `<LOCAL_TMP>/r5b1_evidence/`。
+### 留下的
+待验；保留非任务与external授权护栏，不放宽旧测试。
+### 状态
+进行中
+
+## ses_d3d960feaffeo83EiKuY54HBIj
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5b1**：R5a返工验收通过后串行修旧16项模式门控根因；仅orchestrator/policies/guidance+新模式边界测试，限10分钟，不改旧断言、不关非任务/外发同意保护。
+### 留下的
+动态prompt随机session_id差异如仍在留R5b2，当前不跑全量。
+### 状态
+进行中
+
+## ses_d3d980692ffeMHgUfZkCE0EVCY
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5a第一轮返工验收**：coder5分钟修三阻塞，新真实业务/故障注入与US1/US3/矩阵共72passed exit0；证据 `<LOCAL_TMP>/r5a-round1-20261229-231920/`，核纯incremental.diff、单保存与脱敏诊断，不将旧16兼容算本包恢复。
+### 留下的
+待验；通过后串行R5b修复，尚不宣布生产接线完成。
+### 状态
+进行中
+
+## ses_d3d9dc60dffe5wSrFkqLAPL6xg
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5a第一轮返工**：reviewer发现三阻塞：后文撤回值被fallback升级；历史同伴被升当前强意图；长期画像读/自动写异常阻断聊天。原写域内修复并加真实编排与故障注入测试，限10分钟；不改guard/profile或删旧断言。
+### 留下的
+R5b仅只读归因可并行，当前快照不稳定不跑全量；53项先前通过不覆盖新缺陷。
+### 状态
+进行中
+
+## ses_d3d9f3504ffezg95L9sP9qHL4m
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R5a验收**：coder报真实画像/优先级接线7项+US1/US3/矩阵共53passed exit0，证据 `<LOCAL_TMP>/r5a_evidence/`；核对长期画像实际消费、两次模型调用、effective开关和敏感/匿名边界，不扩为R5b通过。
+### 留下的
+待结论。
+### 状态
+进行中
+
+## ses_d3d9ed206ffefQxeDbDFHtC7cg
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5b-A**：R5a停止写后开只读编排兼容归因（可与review并行），≤8分钟，仅定向旧16失败，业务测试基线只读，输出orchestration-compat-audit.md与精确最小修复域。
+### 留下的
+只读审计交付 `specs/013-two-repo-integration/orchestration-compat-audit.md`，稳定快照16 failed exit1且196受保护文件hash一致；诊断中R5a返工使orchestrator漂移后停止，15pass/1fail诊断不算恢复证据。证据 `<LOCAL_TMP>/r5b_evidence/`，外网/仓库库连接尝试0；待R5a验收后串行修兼容，不把16项算过时或无关。
+### 状态
+进行中
+
+## ses_d3da78c3cffenEi8ViST2d6usJ
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R5a**：R4/R4S/T-U1C-P验收后开每轮对话接入画像与四级优先级，写域orchestrator/policies/guidance+新增test_013_r5_wiring.py；仅在effective_enabled真时自动写，总闸默认不变，≤10分钟。
+### 留下的
+编排兼容16项留R5b串行；不扩大聊天回复产品形态。
+### 状态
+进行中
+
+## ses_d3da7491dffe6r8nzMI4s171Ht
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. T-U2E证据分类补正**：reviewer未认定越域，仅196项计数/时间分类有误；第196项sessions.md为窗口后更新而非窗口内写入。≤3分钟仅修证据三段时间分类与汇总，不重跑不伪造。
+### 留下的
+补正复审后勾T022。
+### 状态
+进行中
+
+## ses_d3dad123fffef0dwRvRKOAg06i
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. T-U2E证据补齐**：reviewer认可25+169+1 passed与隔离，仅缺只读写域快照；≤5分钟补受保护文件前后hash与并行归属说明，不重跑不伪造全工作区不变。
+### 留下的
+补证复审后再勾T022。
+### 状态
+进行中
+
+## ses_d3dae4847ffeZz6S94wVNn5LIu
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. T-U2E验收**：US2主25+扩展169+雨天1通过exit0，禁网/主库不存在，首轮socketpair守卫误拦留档；证据 `us2-checkpoint.md` 与 `<LOCAL_TMP>/us2-checkpoint-20261229/`。
+### 留下的
+补只读写域证据（196受保护文件192未改、3项属并行T-U1C-P、本切片仅新增us2-checkpoint.md），正在复审；诚实记录无起点密码学快照，不推定越域。
+### 状态
+进行中
+
+## ses_d3db22ae6ffe2sBgQB8guyZJIY
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. T-U2E**：用户要求增加并行，按已批T022开只读US2定向收口，业务/测试不写；可选us2-checkpoint.md，限10分钟。
+### 留下的
+待回报；不宣称全量90失败已清。
+### 状态
+进行中
+
+## ses_d3daf0aacffe4QlXF3Hd895kmr
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. 优先级矩阵验收**：14项真实行为+US1 10项=24 passed exit0，纯diff限三授权文件；核对四级优先级接缝与请示规则，不宣称R5已接线；证据 `<LOCAL_TMP>/T-U1C-P-20261229-225720/`。
+### 留下的
+**验收通过（仅领域包）**：纯diff仅两业务与一新增测试；四级优先级、同级更近时间/跨时区、清空防复活、已确认画像保护、当轮改序请示均真实断言，24 passed exit0，禁网临时库证据闭合。resolve_profile_priority仍是纯函数接缝，不代表orchestrator已消费；等T-U2E后串行开R5，不与本包同批。
+### 状态
+进行中
+
+## ses_d3db22ae5ffed4Vwp4qqHxH0j6
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. 优先级矩阵**：按已批T-U1C拆包，仅correction_guard.py/corrections.py与新增test_013_priority_matrix.py，限10分钟；四级与时间戳真实行为验证，不改编排。
+### 留下的
+本包收敛后再开R5，避免编排消费未冻结接口。
+### 状态
+进行中
+
+## ses_d3db35873ffeSRod4AD4HFZ6jJ
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R4路由验收**：coder报仅memories.py，17 ASGI+201定向通过、OpenAPI无变化，证据 `<LOCAL_TMP>/R4-20261229-224925/`；仅审本包纯增量与接口语义。
+### 留下的
+**R4验收通过**：仅五处路由增量、17实际ASGI请求与201定向测试exit0、默认旧结构与router OpenAPI保持；身份/开关三值/显式before/特殊ID与清日志边界成立。R5的R4前置解除，待并行优先级矩阵冻结消费接口后启动，不据此宣称R5完成。
+### 状态
+进行中
+
+## ses_d3db914ceffe0dBkRkZIYjFOP0
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R4再恢复**：R4S公开auto_write_state只读三值已通过；仅memories.py接线，限10分钟，沿既有画像分支避免破坏旧默认结构；实际ASGI与201项定向验证。
+### 留下的
+R5仍待R4验收；不追加无关需求。
+### 状态
+进行中
+
+## ses_d3dba3077ffeHw34V7AZ01Z66s
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R4S验收**：仅新增auto_write_state返回用户/总闸/有效三值；四组合只读探针+201passed exit0，证据 `<LOCAL_TMP>/R4S-20261229-2244/`，核对纯增量与旧兼容。
+### 留下的
+首次空pipeline无before JSON如实保留，检查仅证据支持范围。通过后恢复R4。
+### 状态
+进行中
+
+## ses_d3dbded6effec9vuMF3VUmgHrD
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R4S**：R4恢复时再次遇服务契约缺口，路由零改动停止；仅long_term_memory.py新增最小公开只读状态，区分用户原始设置/平台总闸/实际生效，不改变旧返回兼容或默认总闸，限8分钟。
+### 留下的
+R4暂停报告 `<LOCAL_TMP>/R4-resume-20261229-224235/`；四组合与定向回归后验收，再恢复R4。
+### 状态
+进行中
+
+## ses_d3dbf59abffeK0Fo2a8kJqw6vU
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R4恢复**：R4F增量证据复审通过（仅三hunk、事务内before校验、存档hash闭合）；恢复画像路由契约，仅memories.py，限10分钟。真实ASGI核对本人/越权/敏感/开关/清历史/过期编辑，旧接口兼容。
+### 留下的
+待结果；R5仍待R4验收。
+### 状态
+进行中
+
+## ses_d3dc00a79ffeZt7WdyJVG6Bipa
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+### 做了什么
+**1. R4F补证复审**：纯before→after三hunk增量已生成，存档hash与当前文件一致；只复核本包差异，不要求证明共享工作区所有并行写者无其他改动。治理status变化归因未能追溯，如实保留限制，不伪造。
+### 留下的
+证据 `<LOCAL_TMP>/R4F-20261229-223302/incremental-before-after.diff`、`evidence-supplement.md`；待复审。
+### 状态
+进行中
+
+## ses_d3dc12db6ffe1EaYC1qKTJ8WDm
+- **时间**：2026-12-29 | **模型 / 来源**：coder subagent
+### 做了什么
+**1. R4F证据补齐**：reviewer认可实现/201项回归/ASGI，仅缺目标before→after纯增量diff及并行治理文件状态说明；新只读采证包限3分钟，不改代码不重跑、不伪造全工作区历史。
+### 留下的
+治理档案由主调度持续局部更新且用户助手曾恢复；不能以共享工作区整体status不变作为单包独占前提。补纯增量后定点复审。
+### 状态
+进行中
+
+## ses_d3dc2ca1cffe70s2Agsz1X0Nsn
+- **时间**：2026-12-29 | **模型 / 来源**：reviewer subagent
+- **任务**：R4F冲突保护验收
+### 做了什么
+**1. 派发**：只读核对before/after、BEGIN IMMEDIATE事务边界、sentinel兼容、201项定向与ASGI冲突三表不变、禁网主库证据。
+**2. 收口**：实现与测试全部认可；唯一打回项是写域增量证据不足（共享工作区无法证明仅改单文件），R4F补纯before→after增量与治理档案状态说明后，经定点复审结案。
+### 留下的
+写域归属证据在并行流水线下的核验边界已如实记录；后续包沿用纯增量diff口径。
+### 状态
+已结束（经补证结案）
 
 ## ses_d3dc81568ffe65g1IRHduJelZw
 - **时间**：2026-12-29 | **模型 / 来源**：coder subagent

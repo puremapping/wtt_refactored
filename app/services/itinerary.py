@@ -40,6 +40,15 @@ STAY_MINUTES = 75
 TRAVEL_MINUTES_PER_KM = 3.0
 START_MINUTES = 9 * 60      # 默认 9:00 出发
 
+# 与 data-model.md「行程表.time_basis」及 conversation/itinerary_state.py 对齐：
+# 排线用时口径仅标注「参考值」；精准路线接入须显式标记来源与标识，不冒充参考值。
+TIME_BASIS_REFERENCE = "参考值"
+PRECISE_ROUTE_BASIS = "精准路线"
+
+# 用时口径的可读说明（不泄露任何外部服务来源串）
+REFERENCE_TIME_NOTE = "路段时间按用时参考档估算（静态参考，非实时导航结果）"
+PRECISE_ROUTE_NOTE = "路段时间来自精准路线服务（来源与标识见行程表），不作为准点承诺"
+
 
 @dataclass
 class Stop:
@@ -65,9 +74,19 @@ class Itinerary:
     total_distance_km: float = 0.0
     risks: list = field(default_factory=list)
     alternatives: list = field(default_factory=list)
+    origin: tuple | None = None           # 内部计算状态：会话级出发地 (lon, lat)，不序列化
+    time_basis: str = TIME_BASIS_REFERENCE  # 明确公开字段（data-model 行程表.time_basis）
+    route_fallback: bool = False          # 内部计算状态：是否退回参考档，不序列化
+    route_note: str = REFERENCE_TIME_NOTE  # 内部计算状态：可读降级说明，不序列化
+    precise_route: dict | None = None     # 仅实际采用精准路线时的受限公开出处/引用
 
-    def to_dict(self):
-        return {
+    def to_dict(self, *, include_time_basis=False):
+        """兼容既有响应形状；行程表调用方可显式请求公开 time_basis。
+
+        origin/route_fallback/route_note 永不输出。已使用的精准路段出处随
+        目标站点公开（包括混合降级），不改变旧响应的顶层字段集合。
+        """
+        d = {
             "motivation": self.motivation,
             "hours": self.hours,
             "stops": [{
@@ -81,6 +100,47 @@ class Itinerary:
             "risks": self.risks,
             "alternatives": self.alternatives,
         }
+        if include_time_basis:
+            d["time_basis"] = self.time_basis
+        # 公开投影不复制整个内部字典；逐段保留安全展示名、引用和诚实的 ID 口径。
+        if self.precise_route:
+            by_order = {p["stop_order"]: p for p in self.precise_route.get("legs", [])}
+            for stop in d["stops"]:
+                leg = by_order.get(stop["order"])
+                if leg:
+                    stop["precise_route"] = {
+                        key: leg[key] for key in
+                        ("source", "route_id", "id_basis", "time_basis")
+                    }
+        return d
+
+
+# ---------- 会话级坐标 / 出发地 ----------
+
+def normalize_origin(value):
+    """按 data-model.md「用户所在地.coordinates」解析出发地 (lon, lat)。
+
+    接受 (lon, lat) 或 {"coordinates": {"lon": ..., "lat": ...}} / {"lon": ..., "lat": ...}；
+    坐标缺失或非法时返回 None（不虚构坐标、不阻断排线）。
+    """
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        inner = value.get("coordinates")
+        if isinstance(inner, dict):
+            value = inner
+        lon, lat = value.get("lon"), value.get("lat")
+    elif isinstance(value, (tuple, list)) and len(value) >= 2:
+        lon, lat = value[0], value[1]
+    else:
+        return None
+    if type(lon) not in (int, float) or type(lat) not in (int, float):
+        return None
+    if not (math.isfinite(lon) and math.isfinite(lat)):
+        return None
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        return None
+    return (float(lon), float(lat))
 
 
 # ---------- 几何 ----------
@@ -149,8 +209,8 @@ def tsp_order(idx, pts):
     order = [cur]
     unvisited.discard(cur)
     while unvisited:
-        nxt = min(unvisited, key=lambda j: haversine(
-            sub[cur][0], sub[cur][1], sub[j][0], sub[j][1]))
+        nxt = min(unvisited, key=lambda j: (
+            haversine(sub[cur][0], sub[cur][1], sub[j][0], sub[j][1]), j))
         order.append(nxt)
         unvisited.discard(nxt)
         cur = nxt
@@ -178,27 +238,32 @@ def tsp_order(idx, pts):
 
 # ---------- 主流程 ----------
 
-def build_itinerary(candidates, motivation, hours=None, exclude=None):
+def build_itinerary(candidates, motivation, hours=None, exclude=None, *, origin=None):
     """candidates: [(name, level, district, address, lon, lat, crowd, metro, reasons), ...]
 
     exclude: 要排除的景点名列表（用于「换一批」）
-    返回 Itinerary
+    origin: 会话级 coordinates 确定的出发地 (lon, lat) 或 {"coordinates": {...}}；
+            缺省时按原逻辑从首站起算，非法坐标静默忽略。
+    返回 Itinerary（用时口径恒为「参考值」，确定性排线，模型只做叙述）
     """
     hours = hours or DEFAULT_HOURS
     n_poi, thresh = TIME2PLAN.get(hours, TIME2PLAN[DEFAULT_HOURS])
+    origin = normalize_origin(origin)
 
     # 过滤：无坐标 / 被排除
     excl = set(exclude or [])
     cand = [c for c in candidates
-            if c[4] is not None and c[5] is not None and c[0] not in excl]
+            if normalize_origin((c[4], c[5])) is not None and c[0] not in excl]
     cand = cand[:max(n_poi * 2, n_poi)]     # 多取一些做聚类
 
-    it = Itinerary(motivation=motivation, hours=hours)
+    it = Itinerary(motivation=motivation, hours=hours, origin=origin,
+                   time_basis=TIME_BASIS_REFERENCE)
     if not cand:
         it.risks.append("没有可用坐标的候选景区")
         return it
 
     pts = [(c[4], c[5]) for c in cand]
+    effective_origin = origin
     groups = cluster(pts, thresh)
 
     # 簇按大小降序，大的优先（内容更丰富）
@@ -213,7 +278,14 @@ def build_itinerary(candidates, motivation, hours=None, exclude=None):
 
     used = set()
     chain = []
+    # 有会话级出发地时，从离出发地最近的簇开始；平局按簇序号，保证确定性（宪法 II）。
     cur = 0
+    if effective_origin is not None:
+        cur = min(
+            range(len(groups)),
+            key=lambda gi: (haversine(effective_origin[0], effective_origin[1],
+                                      centroids[gi][0], centroids[gi][1]), gi),
+        )
     while len(used) < len(groups):
         used.add(cur)
         chain.append(cur)
@@ -234,7 +306,12 @@ def build_itinerary(candidates, motivation, hours=None, exclude=None):
     # 优先取与已选点同区/邻近的点，避免全城折返。
     picked = []
     for gi in chain:
-        g = groups[gi]
+        g = list(groups[gi])
+        if effective_origin is not None:
+            anchor = pts[picked[-1]] if picked else effective_origin
+            first = min(g, key=lambda j: (haversine(*anchor, *pts[j]), j))
+            g.remove(first)
+            g.insert(0, first)
         order = tsp_order(g, pts)
         for k in order:
             picked.append(g[k])
@@ -247,21 +324,22 @@ def build_itinerary(candidates, motivation, hours=None, exclude=None):
     picked = _tighten_by_district(picked, cand, n_poi)
 
     # 组装 Stop（带时间预算剪枝：超时就停止加点）
+    # 首段从会话级 coordinates 出发地起算；无出发地时保留原「首站 9:00」口径。
     total_km = 0.0
-    prev = None
+    prev_pt = effective_origin
     clock = START_MINUTES          # 出发时间
     deadline = START_MINUTES + hours * 60
-    for i, ci in enumerate(picked):
+    for ci in picked:
         c = cand[ci]
         travel_min = 0
         add_km = 0.0
-        if prev is not None:
-            d = haversine(prev[4], prev[5], c[4], c[5])
+        if prev_pt is not None:
+            d = haversine(prev_pt[0], prev_pt[1], c[4], c[5])
             add_km = d / 1000
             travel_min = int(add_km * TRAVEL_MINUTES_PER_KM)
 
         # 预算检查：到达 + 停留 是否还来得及
-        if prev is not None and (clock + travel_min + STAY_MINUTES) > deadline:
+        if prev_pt is not None and (clock + travel_min + STAY_MINUTES) > deadline:
             break
 
         total_km += add_km
@@ -274,7 +352,7 @@ def build_itinerary(candidates, motivation, hours=None, exclude=None):
             arrive=f"{hh:02d}:{mm:02d}",
         ))
         clock += STAY_MINUTES
-        prev = c
+        prev_pt = (c[4], c[5])
 
     it.total_distance_km = total_km
     it = _assess_risks(it)
@@ -412,10 +490,15 @@ def _tighten_by_district(picked, cand, n_poi):
 
 
 def _assess_risks(it):
-    """简单风险评估"""
+    """简单风险评估。
+
+    crowd 为城市资料中的静态拥堵/人流参考档位，绝不表述为实时饱和度或「当前人流」。
+    """
     for s in it.stops:
         if s.crowd is not None and s.crowd >= 60:
-            it.risks.append(f"{s.name} 当前人流较满（饱和指数 {s.crowd:.0f}），建议早到")
+            it.risks.append(
+                f"{s.name} 静态人流参考档位 {s.crowd:.0f}（非实时饱和度），建议早到"
+            )
     if it.total_distance_km > 60:
         it.risks.append(f"全程约 {it.total_distance_km:.0f} 公里，跨区较多，交通耗时占比高")
     if not any(s.metro for s in it.stops):

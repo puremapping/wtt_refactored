@@ -586,6 +586,8 @@ def build_cross_checks(city=None, name=None, dimension=None, limit=50) -> dict:
         cross_check_records(key[0], key[1], key[2], grouped[key])
         for key in sorted(grouped)
     ]
+    # 013 additive：出处台账、平台聚合分与视频外链；不改任何既有字段与交叉验证结论
+    all_groups = annotate_groups_with_013(all_groups)
     lim = int(limit)
     return {
         "ok": True,
@@ -809,3 +811,407 @@ def select_prompt_citations_for_group(
     if weights is None:
         return _select_prompt_citations(group)
     return _select_prompt_citations_weighted(group, weights)
+
+
+# ---------------------------------------------------------------------------
+# 7. 013 US3：出处台账、平台聚合分与视频外链（T024）
+#    严格按 data-model.md §4「证据与出处.*」与 §8「地图与视频外链.*」校验。
+#    零抓取、零嵌入、零真实素材；不新增第二套打分，不改交叉验证状态。
+# ---------------------------------------------------------------------------
+
+# data-model.md §4「证据与出处.*」十项字段
+LEDGER_FIELDS = (
+    "target", "city", "dimension", "conclusion", "source_name",
+    "source_time", "source_ref", "subjectivity", "credibility",
+    "cross_validation_status",
+)
+MAX_CONCLUSION_LEN = 300
+MAX_VIDEO_URL_LEN = 500
+MAX_VIDEO_SOURCE_LEN = 200
+MAX_LICENSE_NOTE_LEN = 500
+
+# 交叉验证状态与既有 STATUS_LABELS 一一对应（中文标签亦归一化到状态码）
+STATUS_LABEL_TO_CODE = {label: code for code, label in STATUS_LABELS.items()}
+SUBJECTIVITY_VALUES = frozenset(EVIDENCE_TYPES)
+
+# 既有公开可信度分级（007 静态 high/medium/low），仅排序比较，绝不换算新分值
+CREDIBILITY_ORDER = {"low": 0, "medium": 1, "high": 2}
+PLATFORM_AGGREGATE_BASIS = "既有公开可信度规则（high/medium/low 静态分级，不新增打分）"
+
+# 视频外链平台白名单（仅合法外链入口，不抓平台内容）
+VIDEO_PLATFORMS = {
+    "bilibili": "B站",
+    "douyin": "抖音",
+    "xiaohongshu": "小红书",
+    "demo": "合成演示平台",
+}
+ATTRIBUTION_MARKERS = ("作者", "原图", "许可版本", "改动说明")
+_VIDEO_FORBIDDEN_FIELDS = frozenset((
+    "video_content", "content", "embed_html", "iframe", "thumbnail",
+    "thumbnail_url", "video_bytes", "download_url",
+))
+
+# 合成演示视频外链：仅 example.invalid 占位地址，不接入任何真实照片/底图/视频内容
+SYNTHETIC_VIDEO_LINKS = (
+    {
+        "target": "合成人民公园茶座",
+        "city": "成都",
+        "dimension": "experience",
+        "video_url": "https://example.invalid/013/video/chengdu-tea-demo",
+        "platform": "demo",
+        "source": "合成演示体验记录（非真实平台视频）",
+        "license_note": (
+            "合成演示素材：作者=合成台账；原图=无（未接入真实照片/底图）；"
+            "许可版本=合成测试占位；改动说明=无改动；视频仅外链不抓取内容"
+        ),
+        "subjectivity": "subjective",
+        "evidence_type": "subjective",
+        "is_demo": True,
+        "title": "合成演示 · 主观体验外链（不抓取内容）",
+    },
+    {
+        "target": "合成胡同漫步段",
+        "city": "北京",
+        "dimension": "experience",
+        "video_url": "https://example.invalid/013/video/beijing-hutong-demo",
+        "platform": "demo",
+        "source": "合成演示体验记录（非真实平台视频）",
+        "license_note": (
+            "合成演示素材：作者=合成台账；原图=无（未接入真实照片/底图）；"
+            "许可版本=合成测试占位；改动说明=无改动；视频仅外链不抓取内容"
+        ),
+        "subjectivity": "subjective",
+        "evidence_type": "subjective",
+        "is_demo": True,
+        "title": "合成演示 · 主观体验外链（不抓取内容）",
+    },
+)
+
+
+def _ledger_error(field, code, message):
+    return {"field": field, "code": code, "message": message}
+
+
+def validate_source_ledger_entry(entry) -> list[dict]:
+    """按 data-model.md §4「证据与出处.*」逐字段校验单条出处台账记录。"""
+    errors = []
+    if not isinstance(entry, dict):
+        return [_ledger_error(None, "invalid_payload", "出处台账条目必须是对象")]
+
+    for field, max_len in (
+        ("target", MAX_NAME_LEN), ("city", MAX_CITY_LEN),
+        ("source_name", MAX_SOURCE_NAME_LEN), ("source_ref", MAX_SOURCE_REF_LEN),
+    ):
+        val = entry.get(field)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(_ledger_error(field, "missing_field", f"{field} 为必填非空字符串"))
+        elif len(val.strip()) > max_len:
+            errors.append(_ledger_error(field, "out_of_range", f"{field} 长度不能超过 {max_len}"))
+
+    conclusion = entry.get("conclusion")
+    if not isinstance(conclusion, str) or not conclusion.strip():
+        errors.append(_ledger_error("conclusion", "missing_field", "conclusion 为必填非空字符串"))
+    elif len(conclusion.strip()) > MAX_CONCLUSION_LEN:
+        errors.append(_ledger_error(
+            "conclusion", "out_of_range", f"conclusion 长度不能超过 {MAX_CONCLUSION_LEN}"
+        ))
+
+    dim = entry.get("dimension")
+    if not isinstance(dim, str) or dim not in DIMENSIONS:
+        errors.append(_ledger_error("dimension", "invalid_enum", f"dimension 非法：{dim!r}"))
+
+    subjectivity = entry.get("subjectivity")
+    if not isinstance(subjectivity, str) or subjectivity not in SUBJECTIVITY_VALUES:
+        errors.append(_ledger_error(
+            "subjectivity", "invalid_enum", f"subjectivity 非法：{subjectivity!r}"
+        ))
+
+    credibility = entry.get("credibility")
+    if not isinstance(credibility, str) or credibility not in CREDIBILITIES:
+        errors.append(_ledger_error(
+            "credibility", "invalid_enum", f"credibility 非法：{credibility!r}"
+        ))
+
+    status = entry.get("cross_validation_status")
+    if isinstance(status, str) and status in STATUS_LABEL_TO_CODE:
+        status = STATUS_LABEL_TO_CODE[status]
+    if not isinstance(status, str) or status not in STATUS_LABELS:
+        errors.append(_ledger_error(
+            "cross_validation_status", "invalid_enum",
+            f"cross_validation_status 非法：{status!r}",
+        ))
+
+    source_time = entry.get("source_time")
+    if not isinstance(source_time, str) or not source_time.strip():
+        errors.append(_ledger_error("source_time", "missing_field", "source_time 为必填非空字符串"))
+    elif not _is_iso_time(source_time.strip()):
+        errors.append(_ledger_error("source_time", "invalid_time", "source_time 非法 ISO 时间"))
+
+    if "time_basis" in entry and entry["time_basis"] is not None:
+        basis = entry["time_basis"]
+        if not isinstance(basis, str) or basis not in TIME_BASES:
+            errors.append(_ledger_error("time_basis", "invalid_enum", f"time_basis 非法：{basis!r}"))
+
+    if "is_demo" in entry and not isinstance(entry["is_demo"], bool):
+        errors.append(_ledger_error("is_demo", "invalid_type", "is_demo 必须是布尔值"))
+    return errors
+
+
+def _conclusion_text(citation: dict) -> str:
+    label = citation.get("value_label") or str(citation.get("value") or "")
+    summary = str(citation.get("summary") or "").strip()
+    text = f"{label}：{summary}" if summary and label else (summary or label)
+    return text[:MAX_CONCLUSION_LEN]
+
+
+def source_ledger_entry(citation: dict, cross_validation_status: str) -> dict:
+    """把 citation 投影为 data-model §4 出处台账字段（不修改入参）。"""
+    ref = citation.get("source_url") or citation.get("source_ref") or ""
+    return {
+        "target": citation.get("name") or citation.get("target") or "",
+        "city": citation.get("city") or "",
+        "dimension": citation.get("dimension") or "",
+        "conclusion": _conclusion_text(citation),
+        "source_name": citation.get("source_name") or "",
+        "source_time": citation.get("evidence_time") or citation.get("source_time") or "",
+        "source_ref": ref,
+        "subjectivity": citation.get("evidence_type") or citation.get("subjectivity") or "",
+        "credibility": citation.get("credibility") or "",
+        "cross_validation_status": cross_validation_status,
+        "time_basis": citation.get("time_basis") or "",
+        "source_kind": citation.get("source_kind") or "",
+        "is_demo": bool(citation.get("is_demo", False)),
+        "evidence_id": citation.get("evidence_id"),
+    }
+
+
+def _ledger_from_group(group: dict) -> list[dict]:
+    """把分组内全部 citation 投影出处台账（补齐 (target, city, dimension) 绑定）。"""
+    status = group.get("status", "empty")
+    return [
+        source_ledger_entry(
+            dict(
+                c,
+                name=group.get("name", ""),
+                city=group.get("city", ""),
+                dimension=group.get("dimension", ""),
+            ),
+            status,
+        )
+        for c in (group.get("citations") or [])
+    ]
+
+
+def platform_aggregate_for_group(group: dict, weights: dict | None = None) -> dict:
+    """按既有公开可信度规则汇总主观口碑分级；不新增打分、不改交叉验证状态。
+
+    ``weights`` 仅允许影响排序/代表选取，绝不参与等级判定或来源删减。
+    """
+    citations = list(group.get("citations") or [])
+    subjective = [
+        c for c in citations
+        if (c.get("evidence_type") or c.get("subjectivity")) == "subjective"
+    ]
+    if subjective:
+        grade = max(
+            (c.get("credibility") for c in subjective if c.get("credibility") in CREDIBILITY_ORDER),
+            key=lambda g: CREDIBILITY_ORDER[g],
+            default=None,
+        )
+    else:
+        grade = None
+    return {
+        "basis": PLATFORM_AGGREGATE_BASIS,
+        "grade": grade,
+        "grade_label": CREDIBILITIES.get(grade, "暂无主观口碑聚合") if grade else "暂无主观口碑聚合",
+        "credibility_rule": "主观口碑来源既有 credibility 静态分级",
+        "source_count": len(subjective),
+        "source_names": sorted({c.get("source_name", "") for c in subjective}),
+        "source_kinds": sorted({c.get("source_kind", "") for c in subjective}),
+        "is_demo_only": bool(subjective) and all(bool(c.get("is_demo")) for c in subjective),
+        "official_conclusion_preserved": True,
+        "cross_validation_status": group.get("status", "empty"),
+        "cross_validation_status_label": group.get("status_label", STATUS_LABELS["empty"]),
+    }
+
+
+def apply_weighting_with_guard(group: dict, weights: dict | None = None) -> dict:
+    """调权前后防茧房硬约束校验：状态零变化、不删来源、保留不同来源类型探索名额。"""
+    before_status = group.get("status")
+    before_status_label = group.get("status_label")
+    before_citations = list(group.get("citations") or [])
+    before_ids = [c.get("evidence_id") for c in before_citations]
+    before_sources = {c.get("source_name") for c in before_citations}
+    before_kinds = {c.get("source_kind") for c in before_citations}
+
+    weighted_group = dict(group)
+    weighted_group["cross_validation_status"] = before_status
+    weighted_group["cross_validation_status_label"] = before_status_label
+    weighted_group["source_ledger"] = _ledger_from_group(group)
+    weighted_group["platform_aggregate"] = platform_aggregate_for_group(group, weights)
+    weighted_group["official_data"] = [
+        c for c in before_citations if c.get("evidence_type") == "objective"
+    ]
+    weighted_group["video_links"] = build_video_links(
+        city=group.get("city"), name=group.get("name")
+    )
+
+    representatives = select_prompt_citations_for_group(group, weights=weights or None)
+    selected_ids = [c.get("evidence_id") for c in representatives]
+    sources_preserved = (
+        [c.get("evidence_id") for c in before_citations] == before_ids
+        and {c.get("source_name") for c in weighted_group["source_ledger"]} == before_sources
+    )
+    kinds_preserved = (
+        not before_kinds
+        or {c.get("source_kind") for c in representatives} == before_kinds
+    )
+    status_unchanged = (
+        before_status == group.get("status")
+        and before_status_label == group.get("status_label")
+        and weighted_group["cross_validation_status"] == before_status
+    )
+    if not (status_unchanged and sources_preserved and kinds_preserved):
+        raise RuntimeError("013 调权违反防茧房硬约束：状态/来源/探索名额发生变化")
+    weighted_group["status_unchanged"] = status_unchanged
+    weighted_group["sources_preserved"] = sources_preserved
+    weighted_group["exploration_kinds_preserved"] = kinds_preserved
+    weighted_group["prompt_citation_ids"] = selected_ids
+    return weighted_group
+
+
+def validate_video_link(entry) -> list[dict]:
+    """按 data-model.md §8「地图与视频外链.*」校验单条外链（不抓取、不嵌入）。"""
+    errors = []
+    if not isinstance(entry, dict):
+        return [_ledger_error(None, "invalid_payload", "视频外链条目必须是对象")]
+    forbidden = sorted(set(entry) & _VIDEO_FORBIDDEN_FIELDS)
+    if forbidden:
+        errors.append(_ledger_error(
+            ",".join(forbidden), "forbidden_field", "视频仅外链，禁止内容/嵌入/缩略图字段"
+        ))
+
+    for field, max_len in (
+        ("target", MAX_NAME_LEN), ("city", MAX_CITY_LEN),
+        ("source", MAX_VIDEO_SOURCE_LEN), ("license_note", MAX_LICENSE_NOTE_LEN),
+    ):
+        val = entry.get(field)
+        if not isinstance(val, str) or not val.strip():
+            errors.append(_ledger_error(field, "missing_field", f"{field} 为必填非空字符串"))
+        elif len(val.strip()) > max_len:
+            errors.append(_ledger_error(field, "out_of_range", f"{field} 长度不能超过 {max_len}"))
+
+    url = entry.get("video_url")
+    is_demo = entry.get("is_demo")
+    if not isinstance(is_demo, bool):
+        errors.append(_ledger_error("is_demo", "invalid_type", "is_demo 必须是布尔值"))
+    if not isinstance(url, str) or not url.strip():
+        errors.append(_ledger_error("video_url", "missing_field", "video_url 为必填非空字符串"))
+    else:
+        url = url.strip()
+        if len(url) > MAX_VIDEO_URL_LEN or not _is_valid_url(url, is_demo is True):
+            errors.append(_ledger_error("video_url", "invalid_url", f"video_url 非法：{url!r}"))
+        elif is_demo is True and not url.startswith("https://example.invalid/"):
+            errors.append(_ledger_error(
+                "video_url", "invalid_url", "合成演示外链仅允许 example.invalid 测试域"
+            ))
+
+    platform = entry.get("platform")
+    if not isinstance(platform, str) or platform not in VIDEO_PLATFORMS:
+        errors.append(_ledger_error("platform", "invalid_enum", f"platform 非法：{platform!r}"))
+
+    subjectivity = entry.get("subjectivity") or entry.get("evidence_type")
+    if subjectivity != "subjective":
+        errors.append(_ledger_error(
+            "subjectivity", "invalid_enum", "视频外链仅按主观体验类素材标注"
+        ))
+    dim = entry.get("dimension", "experience")
+    if dim not in DIMENSIONS:
+        errors.append(_ledger_error("dimension", "invalid_enum", f"dimension 非法：{dim!r}"))
+
+    note = entry.get("license_note")
+    if isinstance(note, str) and note.strip():
+        if is_demo is True:
+            if not ("合成" in note or "演示" in note) or "未接入真实" not in note:
+                errors.append(_ledger_error(
+                    "license_note", "inconsistent_demo_flag",
+                    "演示外链须标明合成/演示且注明未接入真实照片、底图与视频资产",
+                ))
+        elif is_demo is False:
+            missing = [m for m in ATTRIBUTION_MARKERS if m not in note]
+            if missing:
+                errors.append(_ledger_error(
+                    "license_note", "missing_field",
+                    "真实素材署名须逐条保留：" + "、".join(missing),
+                ))
+    return errors
+
+
+def build_video_links(city=None, name=None) -> list[dict]:
+    """返回经严格校验的合成视频外链（按 (target, city) 过滤，绝不抓取平台内容）。"""
+    out = []
+    for link in SYNTHETIC_VIDEO_LINKS:
+        if validate_video_link(link):
+            continue
+        if city is not None and link["city"] != city:
+            continue
+        if name is not None and link["target"] != name:
+            continue
+        out.append(dict(link))
+    return out
+
+
+def build_attribution_ledger() -> list[dict]:
+    """第三方素材署名台账：仅合成占位，逐条留作者/原图/许可版本/改动说明。"""
+    rows = []
+    for link in SYNTHETIC_VIDEO_LINKS:
+        rows.append({
+            "target": link["target"],
+            "city": link["city"],
+            "source": link["source"],
+            "license_note": link["license_note"],
+            "author": "合成台账",
+            "original": "无（未接入真实照片/底图）",
+            "license_version": "合成测试占位",
+            "modification_note": "无改动",
+            "is_demo": True,
+            "real_asset_attached": False,
+        })
+    return rows
+
+
+def annotate_groups_with_013(groups: list) -> list[dict]:
+    """为交叉验证分组 additive 追加 013 出处台账、平台聚合分与视频外链。
+
+    既有 007/008/009 字段（含 ``status`` / ``status_label`` / ``citations`` /
+    ``priority_citations``）全部原样保留，不删来源、不改交叉验证结论。
+    """
+    out = []
+    for group in groups or []:
+        g_out = dict(group)
+        status = g_out.get("status", "empty")
+        citations = list(g_out.get("citations") or [])
+        ledger = _ledger_from_group(group)
+        for entry in ledger:
+            errors = validate_source_ledger_entry(entry)
+            if errors:
+                raise RuntimeError(f"013 出处台账字段校验失败：{errors}")
+        g_out["cross_validation_status"] = status
+        g_out["cross_validation_status_label"] = g_out.get("status_label", STATUS_LABELS[status])
+        g_out["source_ledger"] = ledger
+        g_out["platform_aggregate"] = platform_aggregate_for_group(group)
+        g_out["official_data"] = [c for c in citations if c.get("evidence_type") == "objective"]
+        g_out["video_links"] = build_video_links(
+            city=g_out.get("city"), name=g_out.get("name")
+        )
+        out.append(g_out)
+    return out
+
+
+def flatten_source_ledger(groups: list) -> list[dict]:
+    """把分组出处台账展平为只读平表（逐条可追溯，不丢来源）。"""
+    return [
+        entry
+        for group in groups or []
+        for entry in (group.get("source_ledger") or [])
+    ]

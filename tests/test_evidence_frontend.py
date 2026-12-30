@@ -38,12 +38,19 @@ def _tags(html: str, tag_name: str) -> list[str]:
 
 
 def test_html_wiring_vite_chat():
+    # 前提更新（I3-E）：聊天页「来源与交叉验证」侧栏已按用户 2026-12-30
+    # 第 56 条决策移除（I3-B 实施），来源改为 AI 回复内行内引用 ——
+    # evidence.js 在回复气泡内渲染行内引用标记 + <details> 展开来源。
+    # 因此不再断言 #source-evidence-panel 面板容器与面板标题存在；
+    # 改断言面板确已移除（反向断言保留牙齿：侧栏若被悄悄加回即失败）。
+    # 其余接线断言（evidence.css / evidence.js / app.js / known-info.js）
+    # 是行内引用方案的依赖，原样保留、不放宽。
     html = _read_text(WEB_CHAT_HTML)
 
-    assert ('id="source-evidence-panel"' in html or "id='source-evidence-panel'" in html), (
-        "web/chat.html 缺少 id=\"source-evidence-panel\" 面板容器"
+    assert "source-evidence-panel" not in html, (
+        "web/chat.html 不应再含 source-evidence-panel —— 来源侧栏已按 "
+        "2026-12-30 用户决策移除，来源改为回复内行内引用（I3-B/I3-E）"
     )
-    assert "来源与交叉验证" in html, "web/chat.html 缺少面板标题「来源与交叉验证」"
 
     link_tags = _tags(html, "link")
     assert any("/src/evidence.css" in tag for tag in link_tags), (

@@ -249,6 +249,78 @@ CREATE TABLE IF NOT EXISTS long_term_memories (
     updated_at        TEXT NOT NULL,
     UNIQUE (user_id, field)
 );
+
+-- ── 013 会话级行程表（会话内持久对象）───────────────────────────────
+-- 登录用户会话可随 sessions.itinerary 持久化；匿名会话仅内存并遵守 TTL，
+-- 不写本表。stops / user_overrides / assumptions / weather_backup 均为 JSON 文本，
+-- 顺序、城市一致、参考用时口径与请示规则由服务层校验（不把约束下放到 DDL）。
+CREATE TABLE IF NOT EXISTS session_itineraries (
+    session_id      TEXT PRIMARY KEY,                  -- 行程表.session_id
+    user_id         TEXT,                              -- 归属登录用户；匿名会话不落库
+    city            TEXT NOT NULL DEFAULT '',          -- 行程表.city（与站点城市一致）
+    stops           TEXT NOT NULL DEFAULT '[]',        -- 行程表.stops（有序列表 JSON）
+    time_basis      TEXT NOT NULL DEFAULT 'reference', -- 行程表.time_basis（默认参考值）
+    route_source    TEXT NOT NULL DEFAULT '',          -- 精准路线来源标注（非空时不得冒充参考值）
+    route_ref       TEXT NOT NULL DEFAULT '',          -- 精准路线来源标识
+    user_overrides  TEXT NOT NULL DEFAULT '[]',        -- 行程表.user_overrides（目标/改前改后/时间戳 JSON）
+    assumptions     TEXT NOT NULL DEFAULT '[]',        -- 行程表.assumptions（假设列表 JSON）
+    weather_backup  TEXT,                              -- 行程表.weather_backup（雨天备选预览与采纳状态 JSON）
+    status          TEXT NOT NULL DEFAULT 'generated', -- 未生成/已生成/用户手动修改/待用户确认
+    created_at      TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_session_itineraries_user ON session_itineraries(user_id);
+
+-- ── 013 会话级用户所在地（会话结束即失效，可随时清空）───────────────
+-- 不写入长期记忆画像；coordinates 为 JSON（如 {"lon":..., "lat":...}），
+-- source 取 manual_input / optional_location_grant，city_hint 仅用于无坐标兜底。
+CREATE TABLE IF NOT EXISTS session_locations (
+    session_id      TEXT PRIMARY KEY,                  -- 用户所在地.session_id
+    user_id         TEXT,                              -- 归属登录用户；匿名会话不落库
+    coordinates     TEXT,                              -- 用户所在地.coordinates（经纬度 JSON）
+    source          TEXT NOT NULL DEFAULT 'manual_input', -- 用户所在地.source
+    city_hint       TEXT,                              -- 用户所在地.city_hint（可选）
+    created_at      TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_session_locations_user ON session_locations(user_id);
+
+-- ── 013 US3 单一画像文档、局部编辑记录与强意图约束 ───────────────────
+-- DDL 口径与 app/services/long_term_memory.py 原业务层兜底建表一致，
+-- 收敛到 SCHEMA 后由 init_db() 统一幂等创建，与业务写路径解耦。
+CREATE TABLE IF NOT EXISTS profile_documents (
+    user_id            TEXT PRIMARY KEY,
+    sections           TEXT NOT NULL DEFAULT '{}',
+    sensitive_blocked  INTEGER NOT NULL DEFAULT 0,
+    auto_write_enabled INTEGER NOT NULL DEFAULT 0,
+    auto_write_source  TEXT NOT NULL DEFAULT '',
+    auto_write_at      TEXT NOT NULL DEFAULT '',
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_edit_log (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    section     TEXT NOT NULL,
+    before_text TEXT NOT NULL DEFAULT '',
+    after_text  TEXT NOT NULL DEFAULT '',
+    intent_json TEXT NOT NULL DEFAULT '[]',
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_edit_log_user ON profile_edit_log(user_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS profile_strong_intents (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'edit_log',
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, kind, text)
+);
+CREATE INDEX IF NOT EXISTS idx_profile_strong_intents_user ON profile_strong_intents(user_id, created_at, id);
 """
 
 # 索引依赖 sessions.user_id，必须等 _migrate 补列之后再建

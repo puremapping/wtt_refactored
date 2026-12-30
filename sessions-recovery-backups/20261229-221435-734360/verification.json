@@ -1,0 +1,14 @@
+{
+  "time": "2026-12-29T22:14:35.734360+08:00",
+  "snapshot": "9a21cae7f52845cb363c8d6c975edcf75e336fd2",
+  "backup_directory": "D:\\fs\\workspace\\projects\\wtt_refactored_devprojectsystem\\sessions-recovery-backups\\20261229-221435-734360",
+  "old_bytes": 299995,
+  "current_before_bytes": 3704,
+  "restored_bytes": 304006,
+  "old_unique_sessions": 247,
+  "current_before_unique_sessions": 4,
+  "restored_unique_sessions": 250,
+  "snapshot_exact_prefix": true,
+  "current_exact_suffix": true,
+  "sha256": "1142c60ce72c6769c7a2a5906969225d4df66b6e9e16b05d8c13f8c0f6fb0802"
+}

@@ -50,9 +50,13 @@ async def list_evidence(city: str = "", name: str = "",
             detail=f"limit 必须在 1~200 之间: {lim}",
         )
 
-    return evidence_svc.build_cross_checks(
+    cross = evidence_svc.build_cross_checks(
         city=city_s, name=name_s, dimension=dim_s, limit=lim
     )
+    cross["source_ledger"] = evidence_svc.flatten_source_ledger(cross.get("groups") or [])
+    cross["video_links"] = evidence_svc.build_video_links(city=city_s, name=name_s)
+    cross["attribution_ledger"] = evidence_svc.build_attribution_ledger()
+    return cross
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +484,15 @@ async def list_evidence_priorities(
         cross.get("groups") or [], feedback_rows
     )
 
-    body = {"ok": True, "filters": cross.get("filters"), "groups": groups}
+    body = {
+        "ok": True,
+        "filters": cross.get("filters"),
+        "groups": groups,
+        "source_ledger": evidence_svc.flatten_source_ledger(groups),
+        "video_links": evidence_svc.build_video_links(city=city_s, name=name_s),
+        "attribution_ledger": evidence_svc.build_attribution_ledger(),
+        "cross_validation_status_unchanged": True,
+    }
     if inc_prompt == "1":
         weights_map = {}
         for g in groups:

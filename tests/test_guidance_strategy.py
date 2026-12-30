@@ -172,7 +172,8 @@ def test_motive_known_dest_known_missing_hours_asks_single_constraint():
 def test_motive_with_hours_but_missing_companions_confirms_when_ready():
     """动机+时长已满足 ready 判据 → 确认并提议，不继续拷问同伴"""
     d = build_guidance_decision(
-        profile={"primary": "恢复/逃离", "destination": "北京", "hours": 8},
+        profile={"primary": "恢复/逃离", "destination": "北京",
+                 "hours": 8, "origin": "天津"},
         turn=2, user_text="想放松一天", ready=True)
     assert d.action == "confirm_and_propose"
     assert d.target_gap is None
@@ -196,7 +197,8 @@ def test_both_constraints_missing_asks_only_one(tmp_db):
 def test_ready_confirms_and_proposes():
     d = build_guidance_decision(
         profile={"primary": "恢复/逃离", "destination": "北京",
-                 "hours": 8, "companions": "独自", "_turns": 3},
+                 "hours": 8, "companions": "独自", "origin": "天津",
+                 "_turns": 3},
         turn=3, user_text="就这些", ready=True)
     assert d.action == "confirm_and_propose"
     assert d.priority == 50
@@ -212,7 +214,7 @@ def test_first_turn_full_info_below_turn_threshold_confirms_only():
     绝不改变 ready 判据本身（本特性只审计）"""
     d = build_guidance_decision(
         profile={"primary": "恢复/逃离", "destination": "北京",
-                 "hours": 8, "_turns": 1},
+                 "hours": 8, "origin": "天津", "_turns": 1},
         turn=1, user_text="想去北京玩一天放松下", ready=False)
     assert d.action == "confirm_and_propose"
     assert "turns_threshold_not_met" in d.reason_codes
@@ -278,7 +280,7 @@ def test_corrected_companions_reflects_latest_profile(tmp_db):
     """先说朋友后改一个人 → 决策按最新画像算，不追问旧值"""
     d = build_guidance_decision(
         profile={"primary": "连接/关系", "destination": "北京",
-                 "hours": 8, "companions": "独自"},   # 已从「朋友」修正为「独自」
+                 "hours": 8, "companions": "独自", "origin": "天津"},   # 已从「朋友」修正为「独自」
         turn=3, user_text="不带朋友了，一个人去", ready=True)
     assert "user_correction" in d.reason_codes
     assert d.action == "confirm_and_propose"

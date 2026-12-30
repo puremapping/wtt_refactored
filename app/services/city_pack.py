@@ -198,7 +198,7 @@ def _validate_dataset_spec(ds, spec, base_dir):
     return "present", info, file_name, resolved_path, []
 
 
-def _read_csv_records(ds, csv_path, file_name, errors, warnings):
+def _read_csv_records(ds, csv_path, file_name, errors, warnings, expected_headers=None):
     """读取并解析单个 CSV；返回 (records, structure_ok)，records 为 [(物理行号, 行字典)]。"""
     try:
         raw_bytes = csv_path.read_bytes()
@@ -226,7 +226,7 @@ def _read_csv_records(ds, csv_path, file_name, errors, warnings):
         return [], False
 
     header = [cell.strip() for cell in raw_rows[0]]
-    expected = HEADERS[ds]
+    expected = expected_headers or HEADERS[ds]
     missing_cols = [col for col in expected if col not in header]
     for col in missing_cols:
         errors.append(_error(ds, file_name, 1, col, "missing_header", f"表头缺少必需列 {col}"))
@@ -794,3 +794,281 @@ def import_pack(pack_dir, conn=None) -> dict:
         cities_svc.invalidate()
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# 013 US2：无等级普通地点与分层城市资料入口（data-model.md §3）
+#
+# 景区包 v1 严格校验（validate_pack / import_pack）完全不变；本入口单独校验
+# place_kind=ordinary（level 允许为空）与 place_kind=scenic（level 必填 1A–5A），
+# 按 (name, city) 组合隔离，source/collected_at 至少填其一且不拿导入时间冒充数据时间。
+# ---------------------------------------------------------------------------
+
+PLACE_KINDS = frozenset({"scenic", "ordinary"})
+GRANULARITIES = frozenset({"national_coarse", "city_fine"})
+INDOOR_OUTDOOR_VALUES = frozenset({"indoor", "outdoor", "unknown"})
+ORDINARY_DATASET = "ordinary_places"
+ORDINARY_HEADERS = (
+    "name", "city", "district", "place_kind", "level", "granularity",
+    "lon", "lat", "opening_window", "ticket_info", "indoor_outdoor",
+    "source", "collected_at",
+)
+ORDINARY_REQUIRED_FIELDS = ("name", "city", "place_kind", "granularity")
+ORDINARY_OPTIONAL_FIELDS = (
+    "lon", "lat", "opening_window", "ticket_info", "indoor_outdoor",
+    "source", "collected_at",
+)
+ORDINARY_SOURCE_FIELDS = ("source", "collected_at")
+
+
+def _cell(value):
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else value
+
+
+def _validate_ordinary_row(row_num, raw, file_name, manifest_city, errors, warnings):
+    """校验单条普通地点/分层城市资料，返回规范化行。"""
+    row = raw if isinstance(raw, dict) else {}
+
+    def add(code, field, message):
+        errors.append(_error(ORDINARY_DATASET, file_name, row_num, field, code, message))
+
+    def text(key):
+        return _cell(row.get(key))
+
+    error_count_before = len(errors)
+    name, city = text("name"), text("city")
+    district = text("district")
+    for field, value in (("name", name), ("city", city),
+                         ("place_kind", text("place_kind")), ("granularity", text("granularity"))):
+        if not value:
+            add("missing_field", field, f"必填字段 {field} 不能为空")
+
+    if isinstance(name, str) and len(name) > NAME_MAX_LENGTH:
+        add("out_of_range", "name", f"name 长度不能超过 {NAME_MAX_LENGTH} 字")
+    if isinstance(city, str) and len(city) > DISTRICT_MAX_LENGTH:
+        add("out_of_range", "city", f"city 长度不能超过 {DISTRICT_MAX_LENGTH} 字")
+    if isinstance(district, str) and len(district) > DISTRICT_MAX_LENGTH:
+        add("out_of_range", "district", f"district 长度不能超过 {DISTRICT_MAX_LENGTH} 字")
+    if city and manifest_city is not None and city != manifest_city:
+        add("city_mismatch", "city", f"行 city={city!r} 与指定城市 {manifest_city!r} 不一致")
+
+    place_kind = text("place_kind")
+    if place_kind and place_kind not in PLACE_KINDS:
+        add("invalid_enum", "place_kind", "place_kind 必须是 scenic 或 ordinary")
+
+    granularity = text("granularity")
+    if granularity and granularity not in GRANULARITIES:
+        add("invalid_enum", "granularity", "granularity 必须是 national_coarse 或 city_fine")
+
+    level = text("level")
+    if place_kind == "scenic" and not level:
+        add("missing_field", "level", "景区包 scenic 的 level 必填且属 1A–5A")
+    if level and level not in LEVELS:
+        add("invalid_enum", "level", "level 必须是 1A/2A/3A/4A/5A 之一，普通地点允许为空")
+
+    lon_text, lat_text = text("lon"), text("lat")
+    if lon_text and not lat_text:
+        add("missing_field", "lat", "lon 填写时 lat 必须成对填写")
+    elif lat_text and not lon_text:
+        add("missing_field", "lon", "lat 填写时 lon 必须成对填写")
+
+    lon_val = _to_float(lon_text) if lon_text else None
+    lat_val = _to_float(lat_text) if lat_text else None
+    if lon_text and lon_val is None:
+        add("invalid_type", "lon", "lon 必须是有限数值")
+    if lat_text and lat_val is None:
+        add("invalid_type", "lat", "lat 必须是有限数值")
+    if lon_val is not None and not (LON_RANGE[0] <= lon_val <= LON_RANGE[1]):
+        add("out_of_range", "lon", f"lon 必须在 [{LON_RANGE[0]:g}, {LON_RANGE[1]:g}] 范围内")
+    if lat_val is not None and not (LAT_RANGE[0] <= lat_val <= LAT_RANGE[1]):
+        add("out_of_range", "lat", f"lat 必须在 [{LAT_RANGE[0]:g}, {LAT_RANGE[1]:g}] 范围内")
+
+    opening_window, ticket_info = text("opening_window"), text("ticket_info")
+    for field, value in (("opening_window", opening_window), ("ticket_info", ticket_info)):
+        if value and len(value) > TEXT_MAX_LENGTH:
+            add("out_of_range", field, f"{field} 长度不能超过 {TEXT_MAX_LENGTH} 字")
+
+    indoor_outdoor = text("indoor_outdoor")
+    if indoor_outdoor and indoor_outdoor not in INDOOR_OUTDOOR_VALUES:
+        add("invalid_enum", "indoor_outdoor", "indoor_outdoor 必须是 indoor/outdoor/unknown")
+
+    source, collected_at = text("source"), text("collected_at")
+    if not source and not collected_at:
+        add("missing_field", "source", "source 与 collected_at 至少填写其一作为时间口径")
+        add("missing_field", "collected_at", "source 与 collected_at 至少填写其一作为时间口径")
+    if collected_at and not _is_iso_date_or_datetime(collected_at):
+        add("invalid_type", "collected_at", "collected_at 必须是合法的 YYYY-MM-DD 或 ISO 8601 日期时间")
+    if source and not isinstance(source, str):
+        add("invalid_type", "source", "source 必须是字符串")
+
+    missing_fields = [
+        field for field in ORDINARY_OPTIONAL_FIELDS if not text(field)
+    ]
+    for field in missing_fields:
+        warnings.append(_error(
+            ORDINARY_DATASET, file_name, row_num, field, "warning_missing_field",
+            f"可选字段 {field} 缺失，按缺失标注，不虚构数据",
+        ))
+
+    normalized = {
+        "name": name or None,
+        "city": city or None,
+        "district": district or None,
+        "place_kind": place_kind or None,
+        "level": level or None,
+        "granularity": granularity or None,
+        "lon": lon_val,
+        "lat": lat_val,
+        "opening_window": opening_window or None,
+        "ticket_info": ticket_info or None,
+        "indoor_outdoor": indoor_outdoor or None,
+        "source": source or None,
+        "collected_at": collected_at or None,
+        "missing_fields": missing_fields,
+    }
+    if len(errors) == error_count_before:
+        return normalized
+    return None
+
+
+def validate_ordinary_places(records, *, city=None, file_name="ordinary_places.csv") -> dict:
+    """离线校验无等级普通地点/分层城市资料（纯函数，零数据库与网络副作用）。"""
+    errors, warnings, accepted = [], [], []
+    seen_keys = set()
+    for row_num, raw in enumerate(records, start=1):
+        normalized = _validate_ordinary_row(row_num, raw, file_name, city, errors, warnings)
+        if normalized is None:
+            continue
+        key = (normalized["name"], normalized["city"])
+        if key[0] and key[1]:
+            if key in seen_keys:
+                errors.append(_error(
+                    ORDINARY_DATASET, file_name, row_num, "name", "duplicate_key",
+                    f"(name, city)={key!r} 重复，跨城同名互不冲突",
+                ))
+                continue
+            seen_keys.add(key)
+        accepted.append(normalized)
+    errors.sort(key=lambda e: (e["row"] if isinstance(e["row"], int) else 0, e["field"] or ""))
+    return {
+        "ok": not errors,
+        "city": city,
+        "rows": len(records),
+        "accepted": accepted,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def validate_ordinary_places_csv(csv_path, *, city=None) -> dict:
+    """校验 UTF-8-SIG CSV 形式的普通地点入口，表头须包含 ORDINARY_HEADERS 全部列。"""
+    path = Path(csv_path).resolve()
+    errors, warnings = [], []
+    records, structure_ok = _read_csv_records(
+        ORDINARY_DATASET, path, path.name, errors, warnings,
+        expected_headers=ORDINARY_HEADERS,
+    )
+    if not structure_ok:
+        return {
+            "ok": False, "city": city, "rows": 0, "accepted": [],
+            "errors": errors, "warnings": warnings,
+        }
+    report = validate_ordinary_places(
+        [row for _, row in records], city=city, file_name=path.name,
+    )
+    # CSV 使用物理行号（表头=1，首数据行=2）
+    for err in report["errors"]:
+        if isinstance(err["row"], int):
+            err["row"] += 1
+    for warn in report["warnings"]:
+        if isinstance(warn["row"], int):
+            warn["row"] += 1
+    report["errors"] = errors + report["errors"]
+    report["warnings"] = warnings + report["warnings"]
+    report["ok"] = not report["errors"]
+    return report
+
+
+def _ordinary_context(row):
+    """可读的地点描述，如实标注来源、采集时间与缺失字段，不冒充实时信息。"""
+    parts = [f"{row['name']}，位于{row['city']}市，{row['place_kind']}地点"]
+    if row["level"]:
+        parts.append(f"等级{row['level']}")
+    parts.extend([
+        f"层级{row['granularity']}",
+        f"开放窗口{row['opening_window'] or '缺失'}",
+        f"票价{row['ticket_info'] or '缺失'}",
+        f"室内外{row['indoor_outdoor'] or '缺失'}",
+        f"来源{row['source'] or '暂无来源记录'}",
+        f"采集时间{row['collected_at'] or '暂无采集时间'}",
+    ])
+    return "；".join(parts) + "。"
+
+
+def _upsert_ordinary_attractions(conn, accepted, counts):
+    bucket = counts["attractions"]
+    select_sql = (
+        "SELECT id, level, district, address, lon, lat, ticket_free, price_high, price_low, context "
+        "FROM attractions WHERE name=? AND city=?"
+    )
+    insert_sql = (
+        "INSERT INTO attractions "
+        "(name,city,level,district,address,lon,lat,ticket_free,price_high,price_low,context) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+    )
+    update_sql = "UPDATE attractions SET district=?, context=? WHERE id=?"
+
+    for row in accepted:
+        name, city = row["name"], row["city"]
+        context = _ordinary_context(row)
+        existing = conn.execute(select_sql, (name, city)).fetchone()
+        if existing is None:
+            conn.execute(insert_sql, (
+                name, city, row["level"], row["district"], None,
+                row["lon"], row["lat"], None, None, None, context,
+            ))
+            bucket["inserted"] += 1
+            continue
+        # 普通地点空等级不得抹掉库内已有的景区等级；其余已有资料保留。
+        district = row["district"] or existing["district"]
+        if (district, context) != (existing["district"], existing["context"]):
+            conn.execute(update_sql, (district, context, existing["id"]))
+            bucket["updated"] += 1
+        else:
+            bucket["unchanged"] += 1
+
+
+def import_ordinary_places(records, conn=None, *, city=None) -> dict:
+    """校验并按 (name, city) 事务写入普通地点/分层城市资料；返回导入摘要。"""
+    report = validate_ordinary_places(records, city=city)
+    counts = _empty_import_counts()
+    if not report["ok"]:
+        return _import_summary(False, city, counts=counts, errors=report["errors"])
+
+    def _run(connection):
+        connection.execute(f"SAVEPOINT {_SAVEPOINT_NAME}")
+        try:
+            _upsert_ordinary_attractions(connection, report["accepted"], counts)
+            connection.execute(f"RELEASE {_SAVEPOINT_NAME}")
+            connection.commit()
+        except Exception:
+            _rollback_savepoint(connection)
+            raise
+
+    try:
+        if conn is not None:
+            _run(conn)
+        else:
+            with db_module.connect() as own_conn:
+                _run(own_conn)
+    except Exception as exc:
+        return _import_summary(False, city, counts=counts, errors=[_error(
+            ORDINARY_DATASET, None, None, None, "invalid_metadata",
+            f"导入失败已回滚: {exc}",
+        )])
+    finally:
+        cities_svc.invalidate()
+
+    return _import_summary(True, city, counts=counts, errors=[])

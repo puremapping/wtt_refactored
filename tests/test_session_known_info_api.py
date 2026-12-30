@@ -122,7 +122,9 @@ def test_anon_session_returns_known_info(client, no_llm):
     assert fields["destination"]["kind"] == "scalar"
     assert fields["must_see"]["kind"] == "list"
     assert fields["must_see"]["list_field"] is True
-    assert body["missing"] == []
+    # I3-C：既有四字段已齐；仅 origin 作为非阻塞缺口出现
+    assert {m["field"]: m["blocking_ready"] for m in body["missing"]} == {
+        "origin": False}
     assert no_llm.calls == 0
 
 
@@ -230,7 +232,7 @@ def test_empty_profile_returns_empty_state(client, no_llm):
     assert body["empty"] is True
     assert body["groups"] == []
     assert {m["field"] for m in body["missing"]} == {
-        "primary", "destination", "hours", "companions"}
+        "primary", "destination", "hours", "companions", "origin"}
 
 
 # ── 既有契约不变 ──

@@ -108,3 +108,86 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+/* 键盘聚焦可见（014 US4）：复用全局 --focus token（有明确用途的焦点蓝） */
+.ltm-actions button:focus-visible,
+.ltm-edit-input:focus-visible,
+.ltm-cand-input:focus-visible,
+.ltm-auto-toggle input[type="checkbox"]:focus-visible,
+.profile-doc-panel button:focus-visible,
+.profile-edit-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ── I3-A 画像文档重做（反馈第 57 条）：自然可读文档 + 就地局部编辑 ── */
+
+/* 整篇文档：连贯段落呈现，而非逐字段表单行 */
+.profile-doc-panel .profile-paragraph {
+  margin: 0 0 10px;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+.profile-doc-panel .profile-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.profile-doc-panel .profile-paragraph-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--fg-mute);
+}
+
+/* 节内容可点击进入就地编辑 */
+.profile-section-content {
+  cursor: pointer;
+  padding: 6px 8px;
+  margin: 4px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.profile-section-content:hover {
+  background: var(--card-2);
+  border-color: var(--line);
+}
+
+/* 编辑器内的前后对照：原文预览，标明「改的是哪一节、改前是什么」 */
+.profile-edit-before-preview {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  border-radius: 6px;
+  background: var(--card-2);
+  font-size: 13px;
+}
+
+.profile-edit-before-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--fg-mute);
+  font-size: 12px;
+}
+
+.profile-edit-before-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 编辑记录独立一区：与文档正文用分隔线与留白隔开 */
+.profile-edit-log-area {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.profile-edit-log-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.profile-edit-log-actions {
+  margin-bottom: 8px;
+}

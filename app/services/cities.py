@@ -15,6 +15,7 @@
 ⚠️ 数据库里没有 city 字段时的行为：
    视为单城市模式（全部数据归到 DEFAULT_CITY），保持向后兼容。
 """
+import re
 from typing import Optional
 
 from app.core.db import connect
@@ -175,3 +176,147 @@ def is_supported(dest: str) -> bool:
     if not dest:
         return True
     return resolve_city(dest) is not None
+
+
+# ---------------------------------------------------------------------------
+# 013 US2（T-U2B）：全国粗粒度名录与演示城市细粒度资料的分层访问
+#
+# 分层口径（data-model.md §3）：
+#   - national_coarse：全国粗粒度静态名录，坐标/开放窗口/票价可空，不虚构
+#   - city_fine：北京/成都/上海等演示城市细粒度资料
+# 载体与限制（如实声明）：
+#   granularity / opening_window / ticket_info / indoor_outdoor 暂无独立 DB 列，
+#   沿用 attractions.context 文本载体（city_pack.import_ordinary_places 写入
+#   「层级X；开放窗口X；票价X；室内外X；来源X；采集时间X」标记），此处解析读取；
+#   无标记的历史景区包数据 granularity 返回 None（不猜测层级），缺失字段进
+#   missing_fields，不冒充实时开放状态与实时票价。
+# 所有查询一律以 (name, city) 组合为键，跨城同名零串数据。
+# ---------------------------------------------------------------------------
+
+NATIONAL_COARSE = "national_coarse"
+CITY_FINE = "city_fine"
+GRANULARITIES = frozenset({NATIONAL_COARSE, CITY_FINE})
+_DETAIL_FIELDS = ("lon", "lat", "opening_window", "ticket_info", "indoor_outdoor")
+_MISSING_MARKERS = frozenset({"缺失", "暂无来源记录", "暂无采集时间", ""})
+_PLACE_SELECT = (
+    "SELECT name, city, district, level, address, lon, lat, ticket_free, "
+    "price_high, price_low, context FROM attractions"
+)
+
+
+def _context_field(context, label):
+    """从 context 文本解析单个标记值；缺失标记统一返回 None。"""
+    if not context:
+        return None
+    match = re.search(re.escape(label) + r"([^；]*)", str(context))
+    if match is None:
+        return None
+    value = match.group(1).strip().rstrip("。")
+    return None if value in _MISSING_MARKERS else value
+
+
+def _place_from_row(row) -> dict:
+    """把 attractions 行转成如实标注缺失字段的分层地点资料。"""
+    context = row["context"] or ""
+    granularity = _context_field(context, "层级")
+    if granularity not in GRANULARITIES:
+        granularity = None
+    place = {
+        "name": row["name"],
+        "city": row["city"],
+        "district": row["district"],
+        "level": row["level"],
+        "address": row["address"],
+        "lon": row["lon"],
+        "lat": row["lat"],
+        "ticket_free": row["ticket_free"],
+        "price_high": row["price_high"],
+        "price_low": row["price_low"],
+        "place_kind": None,
+        "granularity": granularity,
+        "opening_window": _context_field(context, "开放窗口"),
+        "ticket_info": _context_field(context, "票价"),
+        "indoor_outdoor": _context_field(context, "室内外"),
+        "source": _context_field(context, "来源"),
+        "collected_at": _context_field(context, "采集时间"),
+    }
+    kind_match = re.search(r"，(scenic|ordinary)地点", str(context))
+    place["place_kind"] = kind_match.group(1) if kind_match else None
+    place["missing_fields"] = [f for f in _DETAIL_FIELDS if place[f] is None]
+    return place
+
+
+def get_place(name: str, city: str, conn=None) -> Optional[dict]:
+    """按 (名称, 城市) 精确读取单条地点资料；跨城同名只返回指定城市那条。"""
+    sql = _PLACE_SELECT + " WHERE name=? AND city=?"
+    if conn is not None:
+        row = conn.execute(sql, (name, city)).fetchone()
+    else:
+        with connect() as own_conn:
+            row = own_conn.execute(sql, (name, city)).fetchone()
+    return _place_from_row(row) if row is not None else None
+
+
+def list_places(city: str, *, granularity: Optional[str] = None, conn=None) -> list:
+    """读取指定城市的地点资料；可选按粗/细粒度过滤，绝不跨城混查。
+
+    granularity=None 返回该城市全部层级；传入 national_coarse / city_fine 时
+    仅返回 context 中显式标记为该层级的地点，未标记的历史数据不猜测、不混入。
+    """
+    if granularity is not None and granularity not in GRANULARITIES:
+        raise ValueError(f"未知 granularity: {granularity!r}")
+    sql = _PLACE_SELECT + " WHERE city=? ORDER BY name"
+    if conn is not None:
+        rows = conn.execute(sql, (city,)).fetchall()
+    else:
+        with connect() as own_conn:
+            rows = own_conn.execute(sql, (city,)).fetchall()
+    places = [_place_from_row(r) for r in rows]
+    if granularity is not None:
+        places = [p for p in places if p["granularity"] == granularity]
+    return places
+
+
+def find_places_by_name(name: str, conn=None) -> list:
+    """按名称列出各城市的同名单条资料；每条自带 city，按 (name, city) 隔离。"""
+    sql = _PLACE_SELECT + " WHERE name=? ORDER BY city"
+    if conn is not None:
+        rows = conn.execute(sql, (name,)).fetchall()
+    else:
+        with connect() as own_conn:
+            rows = own_conn.execute(sql, (name,)).fetchall()
+    return [_place_from_row(r) for r in rows]
+
+
+def granularity_summary(city: str, conn=None) -> dict:
+    """某城市的粗/细粒度分层计数；无标记的历史数据单独计入 unmarked。"""
+    places = list_places(city, conn=conn)
+    return {
+        "city": city,
+        "total": len(places),
+        CITY_FINE: sum(1 for p in places if p["granularity"] == CITY_FINE),
+        NATIONAL_COARSE: sum(1 for p in places if p["granularity"] == NATIONAL_COARSE),
+        "unmarked": sum(1 for p in places if p["granularity"] is None),
+    }
+
+
+def data_gap_note(city: str, conn=None) -> str:
+    """非演示城市/粗粒度数据的诚实缺口说明，不虚构坐标、票价或实时信息。"""
+    places = list_places(city, conn=conn)
+    if not places:
+        return f"{city}：暂无城市资料，不虚构地点、坐标或票价。"
+    summary = granularity_summary(city, conn=conn)
+    counts = {
+        field: sum(1 for p in places if field in p["missing_fields"])
+        for field in _DETAIL_FIELDS
+    }
+    gaps = "、".join(f"{field} 缺失 {n} 处" for field, n in counts.items() if n)
+    gap_text = f"；{gaps}" if gaps else ""
+    return (
+        f"{city}：共 {summary['total']} 处地点"
+        f"（细粒度 {summary[CITY_FINE]} 处、全国粗粒度 {summary[NATIONAL_COARSE]} 处、"
+        f"未标注层级 {summary['unmarked']} 处）{gap_text}；"
+        "缺失字段如实标注，不虚构坐标、票价或实时信息；"
+        "开放窗口与票价仅为采集时静态资料，不代表实时状态。"
+    )
+

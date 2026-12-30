@@ -18,6 +18,7 @@ from app.services import itinerary as itin_svc
 from app.services import itinerary_flow as flow
 from app.services import narrative as nar_svc
 from app.services import recommend as rec_svc
+from app.services.conversation.corrections import save_itinerary_seam
 
 router = APIRouter(tags=["itinerary"])
 
@@ -73,8 +74,9 @@ async def make_itinerary(request: Request, user=Depends(current_user_optional)):
     except (ValueError, TypeError):
         hours = None
 
+    previous = flow.load_itinerary(sid, uid)
     d = flow.generate_itinerary(sid, hours, user_id=uid)
-    d["session_id"] = sid
+    d = save_itinerary_seam(sid, uid, d, previous=previous, manual=True)
     ana.track(ana.EV_ITINERARY_GENERATED, sid, uid,
               stops_count=len(d.get("stops", [])),
               motivation=d.get("motivation"))
@@ -153,7 +155,7 @@ async def modify_itinerary(request: Request, user=Depends(current_user_optional)
             conv.itinerary = new_it
             convo_svc._anon_put(conv)
 
-    new_it["session_id"] = sid
+    new_it = save_itinerary_seam(sid, uid, new_it, previous=cur, manual=True)
     return new_it
 
 

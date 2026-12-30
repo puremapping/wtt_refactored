@@ -13,6 +13,27 @@
   --warn: #9A5807;
   --danger: #B93232;
   --focus: #2159A6;
+
+  /* ── 014 公共控件变量（冻结）：全部别名到上方既有色值，单点定义、不改视觉基线 ── */
+  /* 卡片 */
+  --card-bg: var(--card);
+  --card-bg-subtle: var(--card-2);
+  --card-border: var(--line);
+  --card-radius: 12px;
+  /* 按钮状态 */
+  --btn-bg: var(--card-2);
+  --btn-fg: var(--fg);
+  --btn-border: var(--line);
+  --btn-hover-border: var(--accent);
+  --btn-primary-bg: var(--accent);
+  --btn-primary-bg-hover: var(--accent-2);
+  --btn-primary-fg: var(--card);
+  --btn-ghost-fg: var(--fg-dim);
+  --btn-disabled-opacity: .5;
+  /* 聚焦环 */
+  --focus-ring: var(--focus);
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -187,7 +208,7 @@ button.primary:hover { background: var(--accent-2); }
 button.ghost { background: transparent; color: var(--fg-dim); }
 button.small { padding: 6px 12px; font-size: 13px; }
 button.full { width: 100%; }
-button:disabled { opacity: .5; cursor: not-allowed; }
+button:disabled { opacity: var(--btn-disabled-opacity); cursor: not-allowed; }
 
 /* 起始提示 */
 .starters {
@@ -436,7 +457,8 @@ button.st {
 .modal-hint { font-size: 13px; color: var(--fg-mute); margin: 0 0 16px; }
 .modal-card input {
   width: 100%; box-sizing: border-box; padding: 10px 12px; margin-bottom: 10px;
-  border: 1px solid var(--fg-mute); border-radius: 8px; font-size: 14px;
+  /* 输入边界统一走 --line token（原误用文本色 --fg-mute） */
+  border: 1px solid var(--line); border-radius: 8px; font-size: 14px;
 }
 .modal-card input:focus { outline: none; border-color: var(--focus); }
 .modal-close {
@@ -496,7 +518,7 @@ button.st {
 .modal-card input, .modal-card textarea {
   width: 100%; box-sizing: border-box;
   padding: 10px 12px; margin-bottom: 10px;
-  border: 1px solid var(--fg-mute); border-radius: 8px;
+  border: 1px solid var(--line); border-radius: 8px;
   font-size: 14px; outline: none; font-family: inherit;
   background: var(--card);
 }

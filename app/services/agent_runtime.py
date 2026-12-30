@@ -34,13 +34,33 @@ import ssl
 import urllib.error
 import urllib.parse
 from contextlib import closing, suppress
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+
+from app.services.agent_protocols import (
+    CONSENT_FIELDS,
+    DEFAULT_PERSONAL_DATA_OPT_IN,
+    PERSONAL_DATA_FORBIDDEN_FIELDS,
+    PERSONAL_DATA_WHITELIST,
+    PER_TURN_PREVIEW_ENABLED,
+    Protocol,
+    SIMULATION_LABEL,
+    SIMULATION_MODES,
+    UNSUPPORTED_FORMS,
+    build_outbound_context,
+    protocol_capabilities,
+    sanitize_personal_data,
+)
 
 # 外部智能体响应体上限（1 MiB）。超过直接降级，不解析、不透传原文。
 MAX_RESPONSE_BYTES = 1024 * 1024
 
 _ALLOWED_SCHEMES = ("http", "https")
 MAX_ERROR_BYTES = 512
+# 机构授权短期有效（6 小时），一次呈现、不重复弹窗
+CONSENT_TTL_SECONDS = 21600
+TRUST_DECISIONS = ("accepted", "rejected")
 
 
 class _BlockedAddress(ValueError):
@@ -97,18 +117,270 @@ class Answer:
 
     degraded=True 表示这个智能体本该回答但没能回答（超时/报错/空回），
     上层据此决定：是拿这段兜底文案回复用户，还是退回本地逻辑重跑。
+    source / agency_name / is_simulated 用于标识来源机构与模拟/真实属性，
+    不冒充平台官方结论（spec.md US3 场景 8）。
     """
 
-    __slots__ = ("text", "degraded", "reason")
+    __slots__ = ("text", "degraded", "reason", "source", "agency_name",
+                 "is_simulated", "meta")
 
-    def __init__(self, text: str, degraded: bool = False, reason: str = ""):
+    def __init__(self, text: str, degraded: bool = False, reason: str = "", *,
+                 source: str = "", agency_name: str = "", is_simulated: bool = False,
+                 meta: Optional[dict] = None):
         self.text = text
         self.degraded = degraded
         self.reason = reason
+        self.source = source
+        self.agency_name = agency_name
+        self.is_simulated = is_simulated
+        self.meta = dict(meta or {})
+
+    def to_dict(self) -> dict:
+        return {
+            "text": self.text, "degraded": self.degraded, "reason": self.reason,
+            "source": self.source, "agency_name": self.agency_name,
+            "is_simulated": self.is_simulated, "meta": dict(self.meta),
+        }
 
     def __repr__(self):
         return (f"Answer(degraded={self.degraded}, reason={self.reason!r}, "
                 f"text={self.text[:40]!r})")
+
+
+# ──────────────────────────────────────────────────────────────
+# 机构首次知情授权（会话内强意图，零外发边界）
+# ──────────────────────────────────────────────────────────────
+
+
+def _iso_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _clean_text(value: Any, limit: int = 80) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:limit]
+
+
+def public_agency_info(row: dict) -> dict:
+    """从 agents 行提取**域名级**公开部署位置；绝不暴露内部完整地址或鉴权。"""
+    row = row or {}
+    endpoint = row.get("endpoint") if isinstance(row.get("endpoint"), str) else ""
+    host = ""
+    try:
+        host = urllib.parse.urlsplit(endpoint).hostname or ""
+    except ValueError:
+        host = ""
+    domain = host.strip(".").lower()
+    agency_name = (_clean_text(row.get("agency_name"))
+                   or _clean_text(row.get("team_name"))
+                   or _clean_text(row.get("name"))
+                   or "未命名机构")
+    deployer = _clean_text(row.get("deployer")) or "机构/承建方自部署"
+    return {
+        "agency_name": agency_name,
+        "deployer": deployer,
+        "domain": domain,
+        "is_simulated": bool(row.get("is_simulated"))
+                        or domain.endswith(".invalid") or domain == "demo.invalid",
+    }
+
+
+def build_consent_disclosure(row: dict, *, issued_at: str = "",
+                             expires_at: str = "") -> dict:
+    """首次知情一次呈现：机构名、部署方、域名级位置、信任询问与隐私说明。
+
+    协议详情默认折叠或外链；个性化数据默认不勾选；逐次起始消息预览已去掉。
+    """
+    info = public_agency_info(row)
+    now = _iso_now()
+    issued = issued_at or now.isoformat()
+    expires = expires_at or (now + timedelta(seconds=CONSENT_TTL_SECONDS)).isoformat()
+    return {
+        "agency_name": info["agency_name"],
+        "deployer": info["deployer"],
+        "domain": info["domain"],
+        "trust_decision": "",
+        "personal_data_opt_in": DEFAULT_PERSONAL_DATA_OPT_IN,
+        "issued_at": issued,
+        "expires_at": expires,
+        "trust_question": (
+            f"是否信任「{info['agency_name']}」（部署于 {info['domain'] or '域名待核验'}）"
+            "并允许将本轮问题转交该机构智能体？"
+        ),
+        "privacy_notice": (
+            "首次授权一次呈现；未勾选个性化数据时仅发送问题与地区必要上下文；"
+            "勾选时仅发送白名单结构化字段，不发送整篇画像、原始聊天与编辑记录；"
+            "拒绝即强意图，继续本地对话且不再弹窗。"
+        ),
+        "personal_data_whitelist": list(PERSONAL_DATA_WHITELIST),
+        "protocol_disclosure": {
+            "collapsed": True,
+            "external_link": "/api/agents/protocols",
+            "summary": "协议详情默认折叠或外链查看，不在授权弹层中展开内部地址与凭据",
+        },
+        "per_turn_preview_enabled": PER_TURN_PREVIEW_ENABLED,
+        "preview_notice": "逐次起始消息预览已去掉：一次授权，不再逐次预览",
+        "is_simulated": info["is_simulated"],
+        "simulation_label": SIMULATION_LABEL if info["is_simulated"] else "",
+    }
+
+
+@dataclass(frozen=True)
+class AgencyConsentDecision:
+    """data-model.md「机构授权决定」的完整决定记录。"""
+
+    agency_name: str
+    deployer: str
+    domain: str
+    trust_decision: str
+    personal_data_opt_in: bool = DEFAULT_PERSONAL_DATA_OPT_IN
+    issued_at: str = ""
+    expires_at: str = ""
+    session_id: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "agency_name": self.agency_name,
+            "deployer": self.deployer,
+            "domain": self.domain,
+            "trust_decision": self.trust_decision,
+            "personal_data_opt_in": bool(self.personal_data_opt_in),
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+        }
+
+    def is_active(self, now: Optional[datetime] = None) -> bool:
+        if self.trust_decision != "accepted":
+            return False
+        if not self.expires_at:
+            return False
+        try:
+            expiry = datetime.fromisoformat(self.expires_at)
+        except ValueError:
+            return False
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return expiry > (now or _iso_now())
+
+
+ConsentDecision = AgencyConsentDecision
+
+
+class ConsentStore:
+    """会话内授权决定台账：一次呈现、拒绝即强意图、短期有效、零数据库依赖。"""
+
+    def __init__(self):
+        self._decisions: dict[tuple[str, str], AgencyConsentDecision] = {}
+        self._prompted_sessions: set[str] = set()
+        self._rejections: dict[str, set[str]] = {}
+        self._local_only: set[str] = set()
+
+    def disclosure(self, session_id: str, row: dict) -> dict:
+        """返回首次授权呈现内容；同一会话只提示一次，拒绝后不再提示。"""
+        disclosure = build_consent_disclosure(row)
+        prompted = session_id in self._prompted_sessions
+        if not prompted:
+            self._prompted_sessions.add(session_id)
+        disclosure["prompt_required"] = not prompted and not self.is_local_only(session_id)
+        disclosure["already_prompted"] = prompted
+        disclosure["local_only"] = self.is_local_only(session_id)
+        return disclosure
+
+    def decide(self, session_id: str, row: dict, trust_decision: str,
+               personal_data_opt_in: bool = DEFAULT_PERSONAL_DATA_OPT_IN,
+               *, issued_at: str = "", expires_at: str = "") -> AgencyConsentDecision:
+        if trust_decision not in TRUST_DECISIONS:
+            raise ValueError("信任决定仅接受 accepted 或 rejected")
+        info = public_agency_info(row)
+        now = _iso_now()
+        issued = issued_at or now.isoformat()
+        expires = expires_at or (now + timedelta(seconds=CONSENT_TTL_SECONDS)).isoformat()
+        accepted = trust_decision == "accepted"
+        decision = AgencyConsentDecision(
+            agency_name=info["agency_name"],
+            deployer=info["deployer"],
+            domain=info["domain"],
+            trust_decision=trust_decision,
+            personal_data_opt_in=(accepted and personal_data_opt_in is True),
+            issued_at=issued,
+            expires_at=expires,
+            session_id=session_id,
+        )
+        self._prompted_sessions.add(session_id)
+        key = (session_id, info["domain"])
+        if accepted:
+            self._decisions[key] = decision
+        else:
+            # 拒绝是强意图：不重复弹窗、继续本地对话，不保留旧授权
+            self._decisions.pop(key, None)
+            self._rejections.setdefault(session_id, set()).add(info["domain"])
+            self._local_only.add(session_id)
+        return decision
+
+    def get_decision(self, session_id: str, row: dict) -> Optional[AgencyConsentDecision]:
+        if self.is_local_only(session_id):
+            return None
+        domain = public_agency_info(row)["domain"]
+        decision = self._decisions.get((session_id, domain))
+        return decision if decision and decision.is_active() else None
+
+    def is_local_only(self, session_id: str) -> bool:
+        return session_id in self._local_only
+
+    def outbound_context(self, session_id: str, row: dict,
+                         personal_data: Any = None,
+                         base_context: Optional[dict] = None) -> Optional[dict]:
+        """仅当存在有效授权时返回可外发上下文；否则返回 None（必须走本地对话）。"""
+        decision = self.get_decision(session_id, row)
+        if decision is None:
+            return None
+        context = {k: v for k, v in (base_context or {}).items()
+                   if k not in PERSONAL_DATA_FORBIDDEN_FIELDS}
+        minimal = build_outbound_context(
+            region=_clean_text(row.get("region"), 60),
+            personal_data=personal_data,
+            personal_data_opt_in=decision.personal_data_opt_in,
+        )
+        context.update(minimal)
+        if "personal_data" in context:
+            context["personal_data"] = sanitize_personal_data(context["personal_data"])
+        return context
+
+    def clear(self, session_id: str = "") -> None:
+        if not session_id:
+            self._decisions.clear()
+            self._prompted_sessions.clear()
+            self._rejections.clear()
+            self._local_only.clear()
+            return
+        self._prompted_sessions.discard(session_id)
+        self._local_only.discard(session_id)
+        self._rejections.pop(session_id, None)
+        for key in [k for k in self._decisions if k[0] == session_id]:
+            self._decisions.pop(key, None)
+
+
+CONSENT_STORE = ConsentStore()
+
+
+def build_outbound_agent_context(*, row: dict, consent: AgencyConsentDecision,
+                                 personal_data: Any = None,
+                                 base_context: Optional[dict] = None) -> Optional[dict]:
+    """按授权决定构造外发上下文；拒绝/过期一律返回 None。"""
+    if not isinstance(consent, AgencyConsentDecision) or not consent.is_active():
+        return None
+    context = {k: v for k, v in (base_context or {}).items()
+               if k not in PERSONAL_DATA_FORBIDDEN_FIELDS}
+    minimal = build_outbound_context(
+        region=_clean_text(row.get("region"), 60),
+        personal_data=personal_data,
+        personal_data_opt_in=consent.personal_data_opt_in,
+    )
+    context.update(minimal)
+    if "personal_data" in context:
+        context["personal_data"] = sanitize_personal_data(context["personal_data"])
+    return context
 
 
 class RegionAgent:
@@ -264,6 +536,14 @@ class ExternalAgent(RegionAgent):
             self.max_response_bytes = self.MAX_RESPONSE_BYTES
 
         self._opener = opener or _default_opener
+        self.agency_info = public_agency_info(row)
+
+    @property
+    def source_label(self) -> str:
+        """答复来源标识：不冒充平台官方结论。"""
+        if self.agency_info["is_simulated"]:
+            return f"{SIMULATION_LABEL}：{self.agency_info['agency_name']}"
+        return f"真实机构：{self.agency_info['agency_name']}"
 
     def _redact(self, reason: str) -> str:
         """把配置的鉴权凭证明文从降级原因里抹掉（上游错误正文可能回显）。
@@ -335,7 +615,9 @@ class ExternalAgent(RegionAgent):
             return "invalid_response"
         return "passed" if answer else "empty_answer"
 
-    def answer(self, question: str, context: Optional[dict] = None) -> Answer:
+    def answer(self, question: str, context: Optional[dict] = None,
+               *, consent: Optional[AgencyConsentDecision] = None,
+               personal_data: Any = None) -> Answer:
         q = (question or "").strip()
         if not q:
             return Answer("", degraded=True, reason="问题为空")
@@ -344,6 +626,20 @@ class ExternalAgent(RegionAgent):
         if not is_valid_endpoint(self.endpoint):
             # 存量脏数据（手改库/旧版本写入）：调用前直接降级，不发起任何外部请求
             return self._degrade("调用地址不合法（仅支持 http/https 且需包含主机名）")
+
+        # 授权门：显式传入 consent 时先校验决定与白名单，未授权绝不外发
+        if consent is not None:
+            safe_context = build_outbound_agent_context(
+                row=self.row, consent=consent, personal_data=personal_data,
+                base_context=context,
+            )
+            if safe_context is None:
+                return Answer(
+                    "", degraded=True, reason="未获机构信任授权，继续本地对话",
+                    source="本地对话", agency_name=self.agency_info["agency_name"],
+                    is_simulated=False,
+                )
+            context = safe_context
 
         try:
             raw = self._request(q, context)
@@ -365,12 +661,22 @@ class ExternalAgent(RegionAgent):
 
         try:
             text = self.protocol.parse_response(raw)
+            meta = {}
+            # 仅对显式提供 meta 解析的协议补取会话/引用元数据；
+            # 保持既有 parse_response 的契约（含测试注入的解析钩子）。
+            if type(self.protocol).parse_response_meta is not Protocol.parse_response_meta:
+                _, meta = self.protocol.parse_response_meta(raw)
         except Exception:
             return self._degrade("解析外部返回失败：[已脱敏]")
 
         if not text:
             return self._degrade("外部返回内容里没有回答")
-        return Answer(text)
+        return Answer(
+            text, source=self.source_label,
+            agency_name=self.agency_info["agency_name"],
+            is_simulated=self.agency_info["is_simulated"],
+            meta=meta,
+        )
 
 
 def _connect_public(host, port, timeout):

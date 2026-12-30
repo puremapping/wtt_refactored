@@ -8,6 +8,10 @@
  *
  * 边界：缺口/ready 一律取服务端 missing/ready；服务端文本转义后渲染；
  *      生产默认走真实端点，mock 仅 ?mock=1 显式开启（动态 import，生产不打包加载）。
+ *
+ * 014 I3-D（反馈第 54 条）：origin（出发地）为会话级可选条目——groups/missing
+ *      契约 field==="origin"；有值并列渲染、无值由 normalizeView 合成空槽位，
+ *      就地填写/修改/清空复用 K2 corrections 通道；不进长期画像展示口径。
  */
 export const OPS = ['replace', 'add', 'remove_value', 'clear'];
 export const CORRECTIONS_PATH = '/api/session/{session_id}/corrections';
@@ -90,6 +94,23 @@ export function normalizeView(raw) {
     });
   });
   out.missing.sort((a, b) => a.priority - b.priority);
+  // 014 I3-D（反馈第 54 条）：origin（出发地）是会话级可选项，按普通清单条目并列呈现。
+  // 服务端 missing 含 origin 且 groups 无 origin 时补一个空槽位条目：有值显示、
+  // 无值如实空位，就地填写/修改/清空复用既有 corrections 通道；非阻塞、不进长期画像。
+  const hasOriginGroup = out.groups.some((g) => g.field === 'origin');
+  const originGap = out.missing.find((m) => m.field === 'origin');
+  if (!hasOriginGroup && originGap) {
+    out.groups.push({
+      field: 'origin',
+      label: toText(originGap.label || '出发地'),
+      kind: 'scalar',
+      value: '',
+      editable: isEditableField('origin'),
+      list_field: false,
+      values: [],
+      empty_slot: true,
+    });
+  }
   return out;
 }
 
@@ -108,9 +129,14 @@ export function buildViewModel(view, summary) {
 function renderGroupMarkup(g) {
   const field = esc(g.field);
   const label = esc(g.label);
+  // 空槽位（014 I3-D：origin 无值时由 normalizeView 合成）：如实显示未填写，
+  // 提供「填」入口，复用既有 edit/replace 草稿通道，不做独立大控件。
+  const isEmpty = !g.values.length;
   let actions = '';
   if (g.editable) {
-    if (g.list_field) {
+    if (isEmpty) {
+      actions = `<button type="button" class="ki-btn" data-ki-act="edit" data-field="${field}" data-label="${label}" data-value="" data-ki-empty="1">填</button>`;
+    } else if (g.list_field) {
       actions += `<button type="button" class="ki-btn" data-ki-act="add" data-field="${field}" data-label="${label}">新增</button>` +
         `<button type="button" class="ki-btn ki-retract" data-ki-act="clear" data-field="${field}" data-label="${label}">撤回</button>`;
     } else {
@@ -120,14 +146,16 @@ function renderGroupMarkup(g) {
   } else {
     actions = '<span class="ki-readonly">只读</span>';
   }
-  // 多值字段按值分列：每个值独立一个 .ki-cell
-  const cells = g.values.map((val) => {
-    const del = (g.editable && g.list_field)
-      ? `<button type="button" class="ki-btn ki-del" data-ki-act="remove_value" data-field="${field}" data-label="${label}" data-value="${esc(val)}">删</button>`
-      : '';
-    return `<div class="ki-cell" data-value="${esc(val)}"><span class="ki-value">${esc(val)}</span>${del}</div>`;
-  }).join('');
-  return `<div class="ki-group" data-field="${field}" data-kind="${esc(g.kind)}" data-list="${g.list_field ? '1' : '0'}">` +
+  // 多值字段按值分列：每个值独立一个 .ki-cell；空槽位渲染一个如实的空单元格
+  const cells = g.values.length
+    ? g.values.map((val) => {
+        const del = (g.editable && g.list_field)
+          ? `<button type="button" class="ki-btn ki-del" data-ki-act="remove_value" data-field="${field}" data-label="${label}" data-value="${esc(val)}">删</button>`
+          : '';
+        return `<div class="ki-cell" data-value="${esc(val)}"><span class="ki-value">${esc(val)}</span>${del}</div>`;
+      }).join('')
+    : '<div class="ki-cell ki-cell-empty"><span class="ki-value ki-placeholder">未填写</span></div>';
+  return `<div class="ki-group" data-field="${field}" data-kind="${esc(g.kind)}" data-list="${g.list_field ? '1' : '0'}" data-empty="${isEmpty ? '1' : '0'}">` +
     `<div class="ki-group-head"><span class="ki-label">${label}</span>${actions}</div>` +
     `<div class="ki-values">${cells}</div></div>`;
 }
@@ -157,7 +185,9 @@ export function renderKnownInfoMarkup(model) {
   if (m.summary) out += `<div class="ki-summary">${esc(m.summary)}</div>`;
   if (m.empty || !m.groups.length) {
     out += '<div class="ki-empty">还没记录到信息，先说说这次为什么想出门……</div>';
-  } else {
+  }
+  // 空态提示与清单条目可并存（014 I3-D：全空清单仍呈现 origin 空槽位）
+  if (m.groups.length) {
     out += `<div class="ki-groups">${m.groups.map(renderGroupMarkup).join('')}</div>`;
   }
   out += renderMissingMarkup(m.missing);
@@ -309,7 +339,21 @@ export function createController(opts) {
     return fetchImpl(endpoint(KNOWN_INFO_PATH, id), {
       credentials: 'include', signal: AbortSignal.timeout?.(10000),
     })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (version !== generation) return null;
+        if (!res.ok) {
+          // 非超时失败不再吞掉：403/404 视为会话不可用（置 expired 拦后续提交），
+          // 其余状态码如实提示并整组保留当前显示，不清 expired。
+          const gone = res.status === 403 || res.status === 404;
+          if (gone) expired = true;
+          state.error = gone
+            ? '清单读不出来，会话可能已失效（当前显示未改动）'
+            : '清单暂时读不出来，已保留上次完整显示（当前显示未改动）';
+          emit();
+          return null;
+        }
+        return res.json();
+      })
       .then((data) => {
         if (version !== generation || !Array.isArray(data?.groups) || !Array.isArray(data.missing) ||
             (data.session_id && data.session_id !== id)) return null;
@@ -318,10 +362,19 @@ export function createController(opts) {
         if (typeof data.summary === 'string') state.summary = data.summary;
         if (typeof data.ready === 'boolean') state.ready = data.ready;
         if (typeof data.turn === 'number') state.turn = data.turn;
+        state.error = ''; // 成功读取清掉此前读取失败的提示
         emit();
         return state.view;
       })
-      .catch(() => null);
+      .catch((err) => {
+        if (version !== generation) return null;
+        // 超时与其它失败分开表述（统一句式），均不清 expired、不冒充会话不可用
+        state.error = err && err.name === 'TimeoutError'
+          ? '清单读取超时，已保留上次完整显示（当前显示未改动）'
+          : '清单暂时读不出来，已保留上次完整显示（当前显示未改动）';
+        emit();
+        return null;
+      });
   }
 
   function refreshFromChat(payload) {
@@ -329,6 +382,12 @@ export function createController(opts) {
     generation++;
     const d = payload || {};
     if (d.session_id) state.sessionId = d.session_id;
+    // app.js 确认路径 GET 失败时带 known_info_degraded 标记：快照兜底不是权威清单，
+    // 不得清 expired，整组保留当前显示并如实提示（同 GET 失败回退口径）。
+    if (d.known_info_degraded === true) {
+      setError('清单暂时读不出来，已保留上次完整显示（当前显示未改动）');
+      return Promise.resolve(null);
+    }
     if (Array.isArray(d.known_info?.groups) && Array.isArray(d.known_info.missing)) {
       expired = false;
       state.view = normalizeView(d.known_info);
@@ -496,9 +555,11 @@ export function createPanel(dom, opts) {
       return ctrl.submit([op]);
     }
     if (act === 'edit') {
+      // 空槽位（014 I3-D origin 等会话级可选项）：文案为「填写」，仍走 replace 通道
+      const emptySlot = btn.getAttribute('data-ki-empty') === '1';
       return ctrl.startDraft({
         field, op: 'replace', label, value,
-        text: `修改「${label}」`, needsInput: true,
+        text: emptySlot ? `填写「${label}」` : `修改「${label}」`, needsInput: true,
       });
     }
     if (act === 'add') {

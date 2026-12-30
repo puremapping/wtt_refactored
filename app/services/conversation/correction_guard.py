@@ -374,6 +374,27 @@ def _origin_supported(value: Any, user_text_all: Any) -> bool:
     return False
 
 
+def resolve_profile_priority(*, current: dict, session_intents: list,
+                             confirmed: dict, candidates: dict) -> dict:
+    """四级纯函数接缝；强意图同级按真实时间，等时按输入顺序。
+
+    输入均为服务端已校验资料；不读取数据库，不把模型候选升级为用户要求。
+    会话条目使用 field/value/timestamp；clear 用 value=None 表示撤回。
+    此处不负责 orchestrator 装配。
+    """
+    out = {k: v for k, v in (candidates or {}).items() if k in PROFILE_FIELDS}
+    out.update({k: v for k, v in (confirmed or {}).items() if k in PROFILE_FIELDS})
+    grouped = {}
+    for entry in session_intents or []:
+        if isinstance(entry, dict) and entry.get("field") in PROFILE_FIELDS:
+            grouped.setdefault(entry["field"], []).append(entry)
+    for field, entries in grouped.items():
+        latest = corr.latest_user_override({"user_overrides": entries})
+        out[field] = latest.get("value")
+    out.update({k: v for k, v in (current or {}).items() if k in PROFILE_FIELDS})
+    return {k: v for k, v in out.items() if v not in (None, "", [])}
+
+
 def guard_filtered_profile(conv, filtered: dict, user_text: Any,
                            user_text_all: Any) -> dict:
     """纯函数守卫：只过滤 `filtered`，返回可安全交给 `_merge_profile` 的新 dict。
@@ -390,6 +411,16 @@ def guard_filtered_profile(conv, filtered: dict, user_text: Any,
         # 只放行画像公开字段：剥离 `_void` 等所有 `_` 内部键与 `*_remove`
         if not isinstance(key, str) or key not in PROFILE_FIELDS:
             continue
+        # 仅保留用户确认过的 primary 单值确认锁；其余字段回到旧墓碑语义
+        # （只拦已删/已纠正旧值、放行新值）。列表值按项由 _allowed_value 处理，
+        # 不再整段丢弃，也不把列表直接传给只接受标量的 _affirmative_remention。
+        profile = getattr(conv, "profile", None) or {}
+        if key == "primary":
+            confirmed = profile.get(corr.CONFIRMED_PRIMARY_KEY)
+            if confirmed is not None and not isinstance(value, (list, tuple, dict)):
+                if (_value_key(value) != _value_key(confirmed)
+                        and not _affirmative_remention(value, user_text, key)):
+                    continue
         kept = _allowed_value(key, value, user_text, rules)
         if kept is None or kept == "" or kept == []:
             continue

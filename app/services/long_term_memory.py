@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""长期记忆候选与确认机制（010 US1：候选生成、确认、拒绝与查询；AUTO-1：自动提取开关）。
+"""长期记忆候选与确认机制（010 US1：候选生成、确认、拒绝与查询；AUTO-1：自动提取开关；013 US3：单一画像文档与编辑记录）。
 
 约束：
-- 仅操作 ``memory_candidates``、``long_term_memories``、``memory_auto_extract``
-  与 ``memory_rejected_items`` 表，不写 ``events``；
+- 仅操作 ``memory_candidates``、``long_term_memories``、``memory_auto_extract``、
+  ``memory_rejected_items`` 与 013 画像文档/编辑记录/强意图表，不写 ``events``；
 - 会话加载只调公开 ``load_session_for_actor``，不读 ``.env``、零网络/LLM；
 - 所有 SQL 强制 ``user_id=?`` 归属过滤；先校验参数与值再写库（非法零写库）；
-- 不打含记忆/证据原文的日志。
+- 不打含记忆/证据原文的日志；
+- 013 自动写入默认关闭（保持宪法 II 用户确认门禁），待人同步修订宪法口径后由人开启。
 """
 import json
 import re
 import sqlite3
 from datetime import datetime
+from contextlib import nullcontext
 from uuid import uuid4
 
 import app.core.config as config
@@ -50,6 +52,35 @@ SENSITIVE_KEYWORDS = (
 )
 
 _UNSET = object()
+
+# ── 013 用户画像文档与编辑记录（data-model §6）──
+# 单一结构化小标题画像文档：4 个既有记忆维度 + 2 个强意图约束小标题
+PROFILE_SECTION_FIELDS = (
+    "pace", "companions", "interests", "avoid",
+    "do_not_record", "do_not_misunderstand",
+)
+PROFILE_SECTION_LABELS = {
+    "pace": "节奏偏好",
+    "companions": "常用同伴",
+    "interests": "兴趣点",
+    "avoid": "避免项",
+    "do_not_record": "别记什么",
+    "do_not_misunderstand": "不要搞错",
+}
+PROFILE_LABEL_TO_FIELD = {v: k for k, v in PROFILE_SECTION_LABELS.items()}
+# 优先级：当下明确要求 > 会话级强意图 > 已确认画像 > 自动写入候选
+PROFILE_PRIORITY = (
+    "current", "session_strong_intent", "confirmed_profile", "auto_write_candidate",
+)
+# 宪法 II 仍要求用户确认门禁：自动写入默认关闭，待人同步修订宪法口径后由人经
+# PROFILE_AUTO_WRITE_ENABLED 开启；默认态绝不绕过既有确认门禁。
+AUTO_WRITE_ENABLED_DEFAULT = False
+AUTO_WRITE_CONFIG_FLAG = "PROFILE_AUTO_WRITE_ENABLED"
+SENSITIVE_BLOCKED_MARK = "敏感内容已拦截"
+MAX_PROFILE_SECTION_LEN = 600
+MAX_CONSTRAINT_LEN = 120
+MAX_EDIT_LOG_ITEMS = 200
+AUTO_WRITE_SOURCE = "conversation_implicit"
 
 _FIELD_ORDER = {f: idx for idx, f in enumerate(MEMORY_FIELDS)}
 
@@ -103,7 +134,6 @@ CREATE TABLE IF NOT EXISTS memory_rejected_items (
 )
 """
 
-
 def _ensure_tables(conn) -> None:
     """兜底建长期记忆与拒绝项明细表（幂等，随当前写事务提交）。"""
     conn.execute(_CANDIDATE_DDL)
@@ -153,7 +183,7 @@ def set_auto_extract_enabled(user_id, enabled) -> bool:
 def is_sensitive(text) -> bool:
     """文本含任一敏感关键词子串即返回 True。"""
     s = text if isinstance(text, str) else str(text)
-    return any(kw in s for kw in SENSITIVE_KEYWORDS)
+    return any(kw in s for kw in SENSITIVE_KEYWORDS) or bool(_LONG_DIGIT_RUN_RE.search(s))
 
 
 def validate_memory_value(field, value):
@@ -353,6 +383,11 @@ def _item_key(item) -> str:
 
 
 def _filter_rejected_conn(conn, user_id, field, value, *, allow_current_memory=False):
+    has_intents = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_strong_intents'"
+    ).fetchone()
+    if has_intents and not allow_current_memory and _violates_strong_intents(conn, str(user_id), field, value):
+        return None
     rejected_keys = {
         r["item_key"]
         for r in conn.execute(
@@ -445,6 +480,8 @@ def refresh_candidates(user: dict, session_id: str, *, now=None) -> list[dict]:
         raise NotFoundError("会话不存在")
 
     extracted = extract_profile_candidates(conv.profile, conv.messages)
+    if auto_write_enabled(user_id):
+        auto_update_profile_doc(user, sid, now=now)
 
     with db.connect() as conn:
         _ensure_tables(conn)
@@ -1005,6 +1042,12 @@ def update_memory(user_id: str, memory_id: str, value, *, now=None) -> dict:
         if json.loads(row["value"]) == new_value:
             return _memory_to_dict(row)
 
+        record_user_edit(
+            user_id, row["field"],
+            format_value_text(row["field"], json.loads(row["value"])),
+            format_value_text(row["field"], new_value), now=now,
+            _derive_strong_intents=False, _conn=conn,
+        )
         json_text = json.dumps(new_value, ensure_ascii=False)
         cur = conn.execute(
             "UPDATE long_term_memories SET value=?, updated_at=? WHERE id=? AND user_id=?",
@@ -1024,11 +1067,16 @@ def delete_memory(user_id: str, memory_id: str) -> bool:
     with db.connect() as conn:
         _ensure_tables(conn)
         row = conn.execute(
-            "SELECT field FROM long_term_memories WHERE id=? AND user_id=?",
+            "SELECT field, value FROM long_term_memories WHERE id=? AND user_id=?",
             (memory_id, user_id),
         ).fetchone()
         if row is None:
             return False
+        record_user_edit(
+            user_id, row["field"],
+            format_value_text(row["field"], json.loads(row["value"])), "",
+            _derive_strong_intents=False, _conn=conn,
+        )
         conn.execute(
             "DELETE FROM long_term_memories WHERE id=? AND user_id=?",
             (memory_id, user_id),
@@ -1045,7 +1093,11 @@ def delete_memory(user_id: str, memory_id: str) -> bool:
 
 
 def clear_memories(user_id: str) -> int:
-    """清空本人全部长期记忆、候选与被拒项记录，返回记忆删除条数（幂等，无记忆返回 0）。"""
+    """清空本人全部长期记忆、候选与被拒项记录，返回记忆删除条数（幂等，无记忆返回 0）。
+
+    013 同步清空单一画像文档与局部编辑记录；强意图约束（「别记什么 / 不要搞错」）
+    属用户强意图，清空不自动删除，防止模型借清空自动改回。
+    """
     with db.connect() as conn:
         _ensure_tables(conn)
         cur = conn.execute(
@@ -1061,4 +1113,673 @@ def clear_memories(user_id: str) -> int:
             "DELETE FROM memory_rejected_items WHERE user_id=?",
             (user_id,),
         )
+        conn.execute(
+            "UPDATE profile_documents SET sections=?, sensitive_blocked=0, "
+            "auto_write_source='', auto_write_at='', updated_at=? WHERE user_id=?",
+            (json.dumps(_empty_sections(), ensure_ascii=False), _now_iso(), user_id),
+        )
+        conn.execute(
+            "DELETE FROM profile_edit_log WHERE user_id=?",
+            (user_id,),
+        )
     return cleared
+
+
+# ---------------------------------------------------------------------------
+# 013 US3：单一结构化画像文档、隐式自动记录、敏感拦截、局部编辑留痕与强意图
+# ---------------------------------------------------------------------------
+
+_STRONG_RECORD_RE = re.compile(
+    r"(别记什么|别再记|别自动记|不要再记|不要记|别记|禁止记录|别写|不要写|别存|不要存)"
+)
+_STRONG_MISUNDERSTAND_RE = re.compile(
+    r"(不要搞错|别搞错|搞错了|写错了|别写成|不要写成|不要误以为|别误以为|"
+    r"不要理解成|别理解成|不要改回|别改回|改回)"
+)
+_STRONG_PREFIX_RE = re.compile(
+    r"^(?:别记什么|别再给我记|别再记|别自动记|不要再记|不要记|别记|禁止记录|"
+    r"别写成|不要写成|不要搞错|别搞错|不要误以为|别误以为|不要理解成|别理解成|"
+    r"不要改回|别改回|别写|不要写|别存|不要存|：|:|\s)+"
+)
+
+
+def _now_iso(now=None) -> str:
+    return (now or datetime.now()).isoformat(timespec="seconds")
+
+
+def _profile_uid(user_id) -> str:
+    uid = str(user_id or "").strip()
+    if not uid:
+        raise ValueError("用户身份不合法")
+    return uid
+
+
+def _normalize_section(section) -> str:
+    """把小标题或字段键归一化为画像文档小标题；未知小标题拒绝。"""
+    if not isinstance(section, str):
+        raise ValueError("画像小标题不合法")
+    key = section.strip()
+    if key in PROFILE_LABEL_TO_FIELD:
+        return key
+    if key in PROFILE_SECTION_LABELS:
+        return PROFILE_SECTION_LABELS[key]
+    raise ValueError("不支持的画像小标题")
+
+
+def _validate_profile_text(text, *, allow_empty: bool = False, max_len: int = MAX_PROFILE_SECTION_LEN) -> str:
+    """画像/编辑文本硬校验：类型、长度、敏感词与长数字串；非法抛 ValueError。"""
+    if not isinstance(text, str):
+        raise ValueError("画像文本必须是字符串")
+    s = text.strip()
+    if not s:
+        if allow_empty:
+            return ""
+        raise ValueError("画像文本不能为空")
+    if len(s) > max_len or is_sensitive(s) or _LONG_DIGIT_RUN_RE.search(s):
+        raise ValueError("画像文本超长或包含敏感信息")
+    return s
+
+
+def _validate_edit_text(text, field: str, *, allow_empty: bool = False) -> str:
+    """局部编辑文本硬校验：普通画像段遇敏感信息直接拒绝；强意图段脱敏保留意图。"""
+    if not isinstance(text, str):
+        raise ValueError("画像文本必须是字符串")
+    s = text.strip()
+    if not s:
+        if allow_empty:
+            return ""
+        raise ValueError("画像文本不能为空")
+    if len(s) > MAX_PROFILE_SECTION_LEN:
+        raise ValueError("画像文本超长")
+    if is_sensitive(s) or _LONG_DIGIT_RUN_RE.search(s):
+        if field in ("do_not_record", "do_not_misunderstand"):
+            # 只保留「别记什么 / 不要搞错」意图，绝不落敏感词或证件/账号数字串
+            return (
+                "别记敏感信息（已脱敏）" if field == "do_not_record"
+                else "不要搞错敏感信息（已脱敏）"
+            )
+        raise ValueError("画像文本包含敏感信息")
+    return s
+
+
+def _empty_sections() -> dict:
+    return {label: "" for label in PROFILE_SECTION_LABELS.values()}
+
+
+def _load_sections(row) -> dict:
+    sections = _empty_sections()
+    if row is None:
+        return sections
+    try:
+        stored = json.loads(row["sections"] or "{}")
+    except (ValueError, TypeError):
+        stored = {}
+    if isinstance(stored, dict):
+        for label in sections:
+            value = stored.get(label, "")
+            if isinstance(value, str):
+                sections[label] = value[:MAX_PROFILE_SECTION_LEN]
+    return sections
+
+
+def _render_profile_doc(sections: dict) -> str:
+    return "\n\n".join(
+        f"## {label}\n{sections[label]}"
+        for label in PROFILE_SECTION_LABELS.values()
+        if sections.get(label)
+    )
+
+
+def _doc_to_dict(row, sections: dict | None = None, auto_write: bool | None = None) -> dict:
+    uid = row["user_id"] if row is not None else ""
+    sec = sections if sections is not None else _load_sections(row)
+    blocked = bool(row["sensitive_blocked"]) if row is not None else False
+    return {
+        "user_id": uid,
+        "sections": sec,
+        "profile_doc": _render_profile_doc(sec),
+        "auto_write_enabled": bool(auto_write) if auto_write is not None else (
+            bool(row["auto_write_enabled"]) if row is not None else False
+        ),
+        "auto_write_source": (row["auto_write_source"] or "") if row is not None else "",
+        "auto_write_at": (row["auto_write_at"] or "") if row is not None else "",
+        "sensitive_blocked": blocked,
+        "sensitive_blocked_note": SENSITIVE_BLOCKED_MARK if blocked else "",
+        "updated_at": (row["updated_at"] or "") if row is not None else "",
+    }
+
+
+def _load_doc_row(conn, uid: str):
+    return conn.execute(
+        "SELECT * FROM profile_documents WHERE user_id=?", (uid,)
+    ).fetchone()
+
+
+def _global_auto_write_enabled() -> bool:
+    """全局自动写入总闸：默认 False，待人修订宪法口径后由人显式开启。"""
+    return bool(getattr(config, AUTO_WRITE_CONFIG_FLAG, AUTO_WRITE_ENABLED_DEFAULT))
+
+
+def auto_write_enabled(user_id) -> bool:
+    """画像隐式自动记录有效开关：全局总闸与用户级开关同时开启才生效。
+
+    默认返回 False，保持 010 用户确认门禁不被破坏；无记录时按
+    ``AUTO_WRITE_ENABLED_DEFAULT`` 取值。
+    """
+    if not _global_auto_write_enabled():
+        return False
+    uid = str(user_id or "").strip()
+    if not uid:
+        return False
+    try:
+        with db.connect() as conn:
+            row = _load_doc_row(conn, uid)
+    except sqlite3.OperationalError:
+        return AUTO_WRITE_ENABLED_DEFAULT
+    if row is None:
+        return AUTO_WRITE_ENABLED_DEFAULT
+    return bool(row["auto_write_enabled"])
+
+
+def auto_write_state(user_id) -> dict[str, bool]:
+    """只读返回 013 用户选择、平台总闸与有效状态，不混用 010 自动提取开关。
+
+    无表/无记录按现有默认解释，不建表、不创建用户设置；空身份同
+    ``auto_write_enabled`` 视为用户未开启，平台总闸仍如实返回。
+    """
+    global_enabled = _global_auto_write_enabled()
+    uid = str(user_id or "").strip()
+    user_enabled = False
+    if uid:
+        try:
+            with db.connect() as conn:
+                row = _load_doc_row(conn, uid)
+        except sqlite3.OperationalError:
+            row = None
+        user_enabled = (
+            AUTO_WRITE_ENABLED_DEFAULT if row is None else bool(row["auto_write_enabled"])
+        )
+    return {
+        "user_enabled": user_enabled,
+        "global_enabled": global_enabled,
+        "effective_enabled": global_enabled and user_enabled,
+    }
+
+
+def set_auto_write_enabled(user_id, enabled) -> bool:
+    """设置用户级画像自动记录开关，返回生效后的布尔值（幂等 UPSERT）。"""
+    uid = _profile_uid(user_id)
+    flag = 1 if enabled else 0
+    now_iso = _now_iso()
+    with db.connect() as conn:
+        row = _load_doc_row(conn, uid)
+        if row is None:
+            conn.execute(
+                "INSERT INTO profile_documents "
+                "(user_id, sections, sensitive_blocked, auto_write_enabled, "
+                "auto_write_source, auto_write_at, created_at, updated_at) "
+                "VALUES (?, ?, 0, ?, '', '', ?, ?)",
+                (uid, json.dumps(_empty_sections(), ensure_ascii=False), flag, now_iso, now_iso),
+            )
+        else:
+            conn.execute(
+                "UPDATE profile_documents SET auto_write_enabled=?, updated_at=? "
+                "WHERE user_id=?",
+                (flag, now_iso, uid),
+            )
+    return auto_write_enabled(uid)
+
+
+def profile_doc(user_id) -> dict:
+    """读取该用户单一结构化小标题画像文档（含自动写入来源/时间、敏感拦截标记）。"""
+    uid = _profile_uid(user_id)
+    try:
+        with db.connect() as conn:
+            row = _load_doc_row(conn, uid)
+    except sqlite3.OperationalError:
+        row = None
+    return _doc_to_dict(row, auto_write=auto_write_enabled(uid))
+
+
+def edit_log(user_id) -> list[dict]:
+    """查询该用户局部编辑记录（仅改前、改后、时间戳与小标题，可查可清空）。"""
+    uid = _profile_uid(user_id)
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM profile_edit_log WHERE user_id=? ORDER BY created_at, id",
+                (uid,),
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    items = []
+    for r in rows:
+        try:
+            intents = json.loads(r["intent_json"] or "[]")
+        except (ValueError, TypeError):
+            intents = []
+        items.append({
+            "id": r["id"],
+            "section": r["section"],
+            "before": r["before_text"] or "",
+            "after": r["after_text"] or "",
+            "timestamp": r["created_at"] or "",
+            "strong_intents": intents if isinstance(intents, list) else [],
+        })
+    return items
+
+
+def strong_intent_constraints(user_id) -> list[dict]:
+    """查询从编辑记录提炼的强意图约束（「别记什么 / 不要搞错」）。
+
+    优先级高于模型自动抽取与已确认画像；模型不得自动改回。
+    """
+    uid = _profile_uid(user_id)
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM profile_strong_intents WHERE user_id=? ORDER BY created_at, id",
+                (uid,),
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [
+        {
+            "id": r["id"],
+            "kind": r["kind"],
+            "label": r["label"],
+            "text": r["text"],
+            "source": r["source"] or "edit_log",
+            "created_at": r["created_at"] or "",
+        }
+        for r in rows
+    ]
+
+
+# 语义别名（供上游按 data-model 字段名调用）
+get_profile_doc = profile_doc
+list_edit_log = edit_log
+list_strong_intent_constraints = strong_intent_constraints
+
+
+def _strong_intent_rows(conn, uid: str) -> list[dict]:
+    return conn.execute(
+        "SELECT kind, text FROM profile_strong_intents WHERE user_id=?",
+        (uid,),
+    ).fetchall()
+
+
+def _strip_constraint_prefix(text: str) -> str:
+    s = _CLAUSE_SEP_RE.split(text.strip(), maxsplit=1)[0].strip()
+    prev = None
+    while prev != s:
+        prev = s
+        s = _STRONG_PREFIX_RE.sub("", s).strip()
+    return _TRAILING_TONE_RE.sub("", s).strip()
+
+
+def _redact_constraint(text: str, kind: str) -> str:
+    """强意图约束同样不得落敏感原文；命中敏感闸则降级为脱敏通用约束。"""
+    if not isinstance(text, str):
+        return ""
+    s = text.strip()
+    if not s or len(s) > MAX_CONSTRAINT_LEN:
+        return ""
+    if is_sensitive(s) or _LONG_DIGIT_RUN_RE.search(s):
+        return "别记敏感信息（已脱敏）" if kind == "do_not_record" else "不要搞错敏感信息（已脱敏）"
+    return s
+
+
+def extract_strong_intents(before, after, section) -> list[dict]:
+    """从一次局部编辑提炼「别记什么 / 不要搞错」强意图约束（确定性、零模型）。"""
+    label = _normalize_section(section)
+    field = PROFILE_LABEL_TO_FIELD[label]
+    after_s = _validate_profile_text(after, allow_empty=True, max_len=MAX_PROFILE_SECTION_LEN)
+    before_s = _validate_profile_text(before, allow_empty=True, max_len=MAX_PROFILE_SECTION_LEN)
+    found: list[dict] = []
+
+    def _add(kind: str, text: str) -> None:
+        cleaned = _redact_constraint(text, kind)
+        if not cleaned:
+            return
+        item = {
+            "kind": kind,
+            "label": "别记什么" if kind == "do_not_record" else "不要搞错",
+            "text": cleaned,
+            "source": "edit_log",
+        }
+        if item not in found:
+            found.append(item)
+
+    # 1) 直接编辑强意图小标题：整段作为对应类别约束
+    if field in ("do_not_record", "do_not_misunderstand") and after_s:
+        kind = field
+        for clause in _CLAUSE_SEP_RE.split(after_s):
+            if clause.strip():
+                _add(kind, clause.strip())
+
+    # 2) 文本内出现显式强意图措辞（优先取改后，删空时回看改前）
+    for raw_text in (after_s, before_s if not after_s else ""):
+        if not raw_text:
+            continue
+        for clause in _CLAUSE_SEP_RE.split(raw_text):
+            clause = clause.strip()
+            if not clause:
+                continue
+            if _STRONG_RECORD_RE.search(clause):
+                _add("do_not_record", clause)
+            if _STRONG_MISUNDERSTAND_RE.search(clause):
+                _add("do_not_misunderstand", clause)
+
+    # 3) 普通画像字段的局部改值：提炼「不要搞错」正确值约束，防模型自动改回旧值
+    if field in MEMORY_FIELDS and after_s and before_s and after_s != before_s:
+        _add("do_not_misunderstand", f"{label}不要搞错：应为「{after_s}」")
+    return found
+
+
+def _violates_strong_intents(conn, uid: str, field: str, value) -> bool:
+    """检查候选值是否触碰用户强意图约束（自动写入与候选过滤共用）。"""
+    rows = _strong_intent_rows(conn, uid)
+    if not rows:
+        return False
+    label = PROFILE_SECTION_LABELS.get(field, "")
+    values = [x for x in (value if isinstance(value, list) else [value]) if isinstance(x, str) and x]
+    for row in rows:
+        text = row["text"] or ""
+        if row["kind"] == f"field_lock:{field}":
+            if format_value_text(field, value) != text:
+                return True
+        elif row["kind"] == "do_not_record":
+            subject = _strip_constraint_prefix(text)
+            if not subject:
+                continue
+            for v in values:
+                if subject in v or (len(v) >= 2 and v in subject):
+                    return True
+        elif row["kind"] == "do_not_misunderstand" and label and label in text:
+            allowed = re.findall(r"「([^」]+)」", text)
+            if allowed:
+                for v in values:
+                    if v not in allowed:
+                        return True
+            else:
+                forbidden = _strip_constraint_prefix(text.split("：", 1)[-1])
+                if forbidden:
+                    for v in values:
+                        if v == forbidden or forbidden in v:
+                            return True
+    return False
+
+
+_EDIT_BEFORE_UNSET = object()
+
+
+def record_user_edit(
+    user_id, section, before=_EDIT_BEFORE_UNSET, after=_EDIT_BEFORE_UNSET, *, now=None, intents=None,
+    _derive_strong_intents=True, _conn=None,
+) -> dict:
+    """记录用户对单一画像文档的局部修改：改前/改后/时间戳 + 强意图提炼。
+
+    - 仅记录用户局部修改；敏感信息、超长文本与未知小标题一律拒绝且零写库；
+    - 提炼出的强意图约束写入 ``profile_strong_intents``，自动流程不得改回；
+    - ``intents`` 可显式补充约束列表（仅允许 do_not_record / do_not_misunderstand）；
+    - 显式 before（含空串）在写事务中校验；缺省 before 的旧服务调用不校验版本；
+    - 普通记忆管理传入逐项记忆旧值，仅留痕，不校验画像版本或建立强意图字段锁。
+    """
+    uid = _profile_uid(user_id)
+    label = _normalize_section(section)
+    field = PROFILE_LABEL_TO_FIELD[label]
+    after_s = _validate_edit_text(after, field, allow_empty=True)
+    before_supplied = before is not _EDIT_BEFORE_UNSET
+    before_s = _validate_edit_text(before, field, allow_empty=True) if before_supplied else ""
+    now_iso = _now_iso(now)
+    extra = (intents or []) if _derive_strong_intents else []
+    if not isinstance(extra, list):
+        raise ValueError("intents 必须是数组")
+    extracted = (
+        extract_strong_intents(before_s, after_s, label)
+        if _derive_strong_intents else []
+    )
+    for it in extra:
+        if not isinstance(it, dict) or it.get("kind") not in (
+            "do_not_record", "do_not_misunderstand"
+        ):
+            raise ValueError("强意图约束类型不合法")
+        text = _redact_constraint(str(it.get("text") or ""), it["kind"])
+        if text:
+            extracted.append({
+                "kind": it["kind"],
+                "label": "别记什么" if it["kind"] == "do_not_record" else "不要搞错",
+                "text": text,
+                "source": "edit_log",
+            })
+
+    with (nullcontext(_conn) if _conn is not None else db.connect()) as conn:
+        # 在读取前取得写锁，比较与画像/历史/约束写入共用同一事务。
+        # 已有调用方事务由调用方提交或回滚，不在此提前提交。
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        row = _load_doc_row(conn, uid)
+        sections = _load_sections(row)
+        stored_before = sections.get(label, "")
+        # 普通记忆管理传入的是逐项记忆旧值，并非画像章节的版本。
+        # 画像编辑则必须校验显式 before（空串也不例外）。
+        if _derive_strong_intents and before_supplied and before_s != stored_before:
+            raise ValueError("画像内容已更新，请刷新后重试")
+        actual_before = stored_before if _derive_strong_intents else (stored_before or before_s)
+        if after_s == stored_before and after_s == before_s:
+            raise ValueError("画像内容未发生变化")
+
+        sections[label] = after_s
+        doc_json = json.dumps(sections, ensure_ascii=False)
+        if row is None:
+            conn.execute(
+                "INSERT INTO profile_documents "
+                "(user_id, sections, sensitive_blocked, auto_write_enabled, "
+                "auto_write_source, auto_write_at, created_at, updated_at) "
+                "VALUES (?, ?, 0, ?, '', '', ?, ?)",
+                (uid, doc_json, AUTO_WRITE_ENABLED_DEFAULT, now_iso, now_iso),
+            )
+        else:
+            conn.execute(
+                "UPDATE profile_documents SET sections=?, auto_write_source='', "
+                "auto_write_at='', updated_at=? WHERE user_id=?",
+                (doc_json, now_iso, uid),
+            )
+
+        intent_json = json.dumps(extracted, ensure_ascii=False)
+        edit_id = f"pe_{uuid4().hex}"
+        conn.execute(
+            "INSERT INTO profile_edit_log "
+            "(id, user_id, section, before_text, after_text, intent_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (edit_id, uid, label, actual_before, after_s, intent_json, now_iso),
+        )
+        rows = conn.execute(
+            "SELECT id FROM profile_edit_log WHERE user_id=? ORDER BY created_at, id",
+            (uid,),
+        ).fetchall()
+        if len(rows) > MAX_EDIT_LOG_ITEMS:
+            for old in rows[:len(rows) - MAX_EDIT_LOG_ITEMS]:
+                conn.execute(
+                    "DELETE FROM profile_edit_log WHERE id=? AND user_id=?",
+                    (old["id"], uid),
+                )
+        if _derive_strong_intents and field in MEMORY_FIELDS:
+            # 仅画像局部编辑建立字段锁；普通记忆留痕不限制后续候选。
+            # 字段锁保存用户最终值；仅下一次用户编辑可替换，不依赖自然语言匹配。
+            lock_kind = f"field_lock:{field}"
+            conn.execute(
+                "DELETE FROM profile_strong_intents WHERE user_id=? AND kind=?",
+                (uid, lock_kind),
+            )
+            conn.execute(
+                "INSERT INTO profile_strong_intents "
+                "(id, user_id, kind, text, label, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"psi_{uuid4().hex}", uid, lock_kind, after_s, "不要搞错", "edit_log", now_iso),
+            )
+            # 历次纠正约束由最新用户编辑替代，避免旧正确值阻止用户改主意。
+            conn.execute(
+                "DELETE FROM profile_strong_intents WHERE user_id=? AND kind=? AND text LIKE ?",
+                (uid, "do_not_misunderstand", f"{label}不要搞错：应为%"),
+            )
+        for it in extracted:
+            conn.execute(
+                "INSERT OR IGNORE INTO profile_strong_intents "
+                "(id, user_id, kind, text, label, source, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"psi_{uuid4().hex}", uid, it["kind"], it["text"],
+                    it["label"], it["source"], now_iso,
+                ),
+            )
+        updated_row = _load_doc_row(conn, uid)
+        doc = _doc_to_dict(updated_row, sections=sections, auto_write=auto_write_enabled(uid))
+    return {
+        "profile_doc": doc,
+        "edit": {
+            "id": edit_id,
+            "section": label,
+            "before": actual_before,
+            "after": after_s,
+            "timestamp": now_iso,
+            "strong_intents": extracted,
+        },
+        "strong_intent_constraints": strong_intent_constraints(uid) if _conn is None else [],
+    }
+
+
+def clear_edit_log(user_id) -> int:
+    """清空该用户局部编辑记录（可查可清空）；强意图约束保留，模型不得改回。"""
+    uid = _profile_uid(user_id)
+    with db.connect() as conn:
+        cur = conn.execute("DELETE FROM profile_edit_log WHERE user_id=?", (uid,))
+    return int(cur.rowcount)
+
+
+def _candidate_sensitive(raw) -> bool:
+    items = raw if isinstance(raw, list) else [raw]
+    for x in items:
+        if isinstance(x, str) and (is_sensitive(x) or _LONG_DIGIT_RUN_RE.search(x)):
+            return True
+    return False
+
+
+def auto_update_profile_doc(user, session_id: str, *, now=None) -> dict:
+    """对话中隐式自动记录/更新单一画像文档（敏感不记、强意图不覆盖）。
+
+    有效开关关闭时（默认）不写库、只返回当前画像文档，保持既有确认门禁；
+    开启后仅写画像文档本身，不新增逐项候选审批流程。
+    """
+    if not isinstance(user, dict) or not user.get("id"):
+        raise ValueError("用户身份不合法")
+    if (
+        not isinstance(session_id, str)
+        or not session_id.strip()
+        or len(session_id) > MAX_SESSION_ID_LEN
+    ):
+        raise ValueError("会话 ID 不合法")
+    uid = _profile_uid(user["id"])
+    sid = session_id.strip()
+    now_iso = _now_iso(now)
+
+    conv = load_session_for_actor(sid, user)
+    if conv is None:
+        raise NotFoundError("会话不存在")
+
+    enabled = auto_write_enabled(uid)
+    if not enabled:
+        return {
+            "auto_written": False,
+            "auto_write_enabled": False,
+            "profile_doc": profile_doc(uid),
+            "sensitive_blocked": False,
+        }
+
+    sensitive_blocked = False
+    src_profile = conv.profile if isinstance(conv.profile, dict) else {}
+    for f in MEMORY_FIELDS:
+        if _candidate_sensitive(src_profile.get(f)):
+            sensitive_blocked = True
+    for m in conv.messages or []:
+        if isinstance(m, dict) and m.get("role") == "user":
+            content = m.get("content")
+            if isinstance(content, str) and (is_sensitive(content) or _LONG_DIGIT_RUN_RE.search(content)):
+                sensitive_blocked = True
+
+    # 合法候选（extract_profile_candidates 与显式意图抽取均已过值域/敏感闸）
+    candidates: list[dict] = []
+    for item in extract_profile_candidates(src_profile, conv.messages):
+        candidates.append({"field": item["field"], "value": item["value"]})
+
+    # 整轮先判定再合并；敏感轮次只更新拦截标记，不改写或清空既有画像内容。
+    sensitive_blocked = sensitive_blocked or any(
+        _candidate_sensitive(cand["value"]) for cand in candidates
+    )
+    if sensitive_blocked:
+        candidates = []
+
+    with db.connect() as conn:
+        _ensure_tables(conn)
+        row = _load_doc_row(conn, uid)
+        sections = _load_sections(row)
+        for cand in candidates:
+            f = cand["field"]
+            if f not in MEMORY_FIELDS:
+                continue
+            val = cand["value"]
+            val = _filter_rejected(uid, f, val, conn=conn)
+            if val is None or _violates_strong_intents(conn, uid, f, val):
+                continue
+            sections[PROFILE_SECTION_LABELS[f]] = _validate_profile_text(
+                format_value_text(f, val), max_len=MAX_PROFILE_SECTION_LEN
+            )
+
+        doc_json = json.dumps(sections, ensure_ascii=False)
+        blocked_flag = 1 if sensitive_blocked else 0
+        changed = (
+            row is None
+            or row["sections"] != doc_json
+            or int(row["sensitive_blocked"]) != blocked_flag
+        )
+        if changed:
+            if row is None:
+                conn.execute(
+                    "INSERT INTO profile_documents "
+                    "(user_id, sections, sensitive_blocked, auto_write_enabled, "
+                    "auto_write_source, auto_write_at, created_at, updated_at) "
+                    "VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
+                    (uid, doc_json, blocked_flag, AUTO_WRITE_SOURCE, now_iso, now_iso, now_iso),
+                )
+            else:
+                conn.execute(
+                    "UPDATE profile_documents SET sections=?, sensitive_blocked=?, "
+                    "auto_write_source=?, auto_write_at=?, updated_at=? WHERE user_id=?",
+                    (doc_json, blocked_flag, AUTO_WRITE_SOURCE, now_iso, now_iso, uid),
+                )
+        updated_row = _load_doc_row(conn, uid)
+        doc = _doc_to_dict(updated_row, sections=sections, auto_write=True)
+    return {
+        "auto_written": bool(changed),
+        "auto_write_enabled": True,
+        "profile_doc": doc,
+        "sensitive_blocked": bool(sensitive_blocked),
+    }
+
+
+def filter_candidates_by_strong_intents(user_id: str, candidates: list[dict]) -> list[dict]:
+    """按强意图约束过滤自动候选，防止模型/自动流程把用户编辑改回。"""
+    uid = str(user_id or "").strip()
+    if not uid or not candidates:
+        return list(candidates or [])
+    try:
+        with db.connect() as conn:
+            return [
+                c for c in candidates
+                if isinstance(c, dict)
+                and not _violates_strong_intents(
+                    conn, uid, c.get("field", ""), c.get("value")
+                )
+            ]
+    except sqlite3.OperationalError:
+        return list(candidates)

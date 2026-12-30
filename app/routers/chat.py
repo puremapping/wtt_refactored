@@ -16,6 +16,8 @@ from app.services import conversation as convo_svc
 from app.services import itinerary_flow as flow
 from app.services import long_term_memory as memory_svc
 from app.services.conversation.routing import should_delegate
+from app.services.conversation.corrections import latest_user_override, save_itinerary_seam
+from app.services.agent_runtime import CONSENT_STORE
 
 router = APIRouter(tags=["chat"])
 
@@ -68,11 +70,32 @@ async def chat(request: Request, user=Depends(current_user_optional)):
     # chat 内部会从对应存储（DB / 内存）载入 conv，但也需要单独传给 LLM
     current_itinerary = flow.load_itinerary(sid, uid) if sid else None
 
+    # 授权决定只绑定服务端曾呈现的机构，客户端不能注入机构地址/身份。
+    consent_result = None
+    pending_conv = convo_svc.load_session(sid, uid) if sid else None
+    if "trust_decision" in body:
+        pending_region = (pending_conv.profile.get("_consent_region")
+                          if pending_conv else None)
+        if not pending_region:
+            return JSONResponse({"error": "当前没有待授权机构"}, status_code=400)
+        try:
+            pending_agent = agent_svc.find_region_agent(pending_region)
+            row = getattr(pending_agent, "row", None)
+            if not isinstance(row, dict):
+                raise ValueError("机构不可用")
+            consent_result = CONSENT_STORE.decide(
+                sid, row, body["trust_decision"],
+                personal_data_opt_in=body.get("personal_data_opt_in") is True)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     # 找本轮的文旅局智能体（P1 第 2 步）
     # ⚠️ 这里只做「按地区查」+ 容错。要不要交给它由编排层的 _try_delegate 决定。
     # 任何异常都吞掉 —— 智能体是增强功能，挂了不能影响基础对话。
     region_agent = None
     region = should_delegate(text)
+    if consent_result and consent_result.trust_decision == "accepted" and not region:
+        region = pending_conv.profile.get("_consent_region")
     if region:
         try:
             region_agent = agent_svc.find_region_agent(region)
@@ -104,6 +127,31 @@ async def chat(request: Request, user=Depends(current_user_optional)):
         "logged_in": bool(uid),
     }
 
+    # §1.2 additive 接缝字段：仅在存在行程承诺/动作或请示时暴露，
+    # 普通纯聊天轮次严格保持既有 9 字段响应集合。
+    from app.services.conversation.itinerary_state import has_promise
+    seam_needed = (
+        bool(conv.tool_calls)
+        or getattr(conv, "needs_confirmation", False)
+        or has_promise(result["reply"])
+    )
+    if seam_needed:
+        result.update({
+            "mode": getattr(conv, "mode", "non_task"),
+            "action_result": getattr(conv, "action_result", "not_executed"),
+            "needs_confirmation": getattr(conv, "needs_confirmation", False),
+            "reason": getattr(conv, "reason", "本轮未执行行程动作"),
+            "confirmation_prompt": getattr(conv, "confirmation_prompt", ""),
+        })
+    disclosure = getattr(conv, "consent_disclosure", None)
+    if disclosure:
+        result["consent_disclosure"] = disclosure
+        conv.profile["_consent_region"] = region
+        convo_svc.save_session(conv, uid)
+    if consent_result:
+        result["trust_decision"] = consent_result.trust_decision
+        result["consent_expires_at"] = consent_result.expires_at
+
     # 本轮是否由文旅局智能体回答（前端据此显示「谁在答」）
     delegated_to = conv.profile.get("_delegated_to")
     if delegated_to:
@@ -124,21 +172,36 @@ async def chat(request: Request, user=Depends(current_user_optional)):
         args = tc.get("args") or {}
 
         if name == "generate_itinerary":
+            from app.services.conversation.policies import _is_generate_intent
+            latest = latest_user_override(current_itinerary or {})
+            if latest and not _is_generate_intent(text):
+                result.update(action_result="pending_confirmation", needs_confirmation=True,
+                              reason="行程已有用户手动调整，模型覆盖提议尚未执行",
+                              proposal={"action": "regenerate", "reason": "是否替换现有行程？"})
+                continue
             try:
                 exclude = flow.regen_exclude(text, args, current_itinerary)
                 d = flow.generate_itinerary(sid, args.get("hours"),
                                             exclude=exclude, user_id=uid)
+                if latest and not any(k in text for k in ("换一批", "都不想去", "换几个")):
+                    d["stops"] = latest["after"]
+                d = save_itinerary_seam(sid, uid, d, previous=current_itinerary, manual=True)
                 result["itinerary"] = d
                 result["action"] = "generate"
+                result.update(action_result="executed", needs_confirmation=False, reason="")
                 ana.track(ana.EV_ITINERARY_GENERATED, sid, uid,
                           stops_count=len(d.get("stops", [])),
                           motivation=d.get("motivation"),
                           hours=d.get("hours"))
             except Exception as e:
                 result["action_error"] = f"生成失败: {e}"
+                result.update(action_result="not_executed", needs_confirmation=False,
+                              reason=result["action_error"])
 
         elif name == "propose_modify_itinerary":
             # 只是提议 → 前端展示确认按钮，等用户点
+            result.update(action_result="pending_confirmation", needs_confirmation=True,
+                          reason="模型修改提议待用户确认，主行程未改变")
             result["proposal"] = {
                 "action": args.get("action"),
                 "target": args.get("target"),

@@ -13,6 +13,7 @@ from app.services import conversation as convo_svc
 from app.services import itinerary as itin_svc
 from app.services import narrative as nar_svc
 from app.services import recommend as rec_svc
+from app.services import weather as weather_svc
 from app.services.route_estimate import RouteEstimator
 
 # 默认不访问路线服务。注入带 provider 的实例后可跨行程复用路段缓存。
@@ -113,8 +114,21 @@ def generate_itinerary(sid, hours_override=None, exclude=None, user_id=None):
     hours = hours_override or profile.get("hours")
     city = _resolve_plan_city(profile)
 
+    # 只用入口传入的真实用户作用域读取；匿名沿用现有会话规则，sid 不是强身份。
+    # 未授权、未设置、已清空或过期均不采用坐标，保留无定位的排线行为。
+    origin = None
+    if sid:
+        try:
+            location = weather_svc.get_session_coordinates(sid, user_id=user_id)
+        except weather_svc.SessionLocationAccessDenied:
+            location = None
+        if location and location.get("coordinates"):
+            coords = location["coordinates"]
+            origin = (coords["lon"], coords["lat"])
+
     cand = build_candidates(profile, city=city)
-    it = itin_svc.build_itinerary(cand, mot, hours, exclude=exclude)
+    # origin 仅供本次算法计算；不加入公开结果或长期画像。
+    it = itin_svc.build_itinerary(cand, mot, hours, exclude=exclude, origin=origin)
     route_estimator.apply(it)
     d = it.to_dict()
     d["city"] = city or ""
