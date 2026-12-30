@@ -1,4 +1,5 @@
 import { node } from './g4-cards.js';
+import { escapeHtml, safeUrl } from './evidence.js';
 
 // 只允许人工核准的同源缩略图。真实图源、密钥与服务端代理不在浏览器内配置。
 // 目录为空时，连占位图都不请求。作品与站点的绑定不能由聊天响应提供。
@@ -124,13 +125,67 @@ export function imageStore({ read = thumbnail, clock = Date.now, max = 200, byte
 
 const images = imageStore();
 
-export async function mountPlaceImage(host, city, name, signal, records = catalogue) {
+/* ==========================================================================
+ * 014 US3（P11-A · T020）：video_links 视频外链呈现
+ * 仅合法 http(s) 外链 + 主观体验类素材标注 + 「新窗口打开」；不抓取、不嵌入、不落库。
+ * （014 data-model「证据与视频外链呈现对象.video_links」）
+ * ========================================================================== */
+
+/**
+ * 渲染视频外链入口。非法协议（非 http/https）一律拒绝且不渲染；
+ * 平台与文案经 escapeHtml 防注入；不生成 iframe/embed/video/fetch。
+ * @param {Array<{url: string, platform?: string, material_type?: string}>} videoLinks
+ * @returns {string} HTML；全部非法时返回空串
+ */
+export function renderVideoLinks(videoLinks) {
+  const list = Array.isArray(videoLinks) ? videoLinks : [];
+  const items = [];
+  for (const v of list) {
+    if (!v || typeof v !== 'object') continue;
+    const href = safeUrl(typeof v.url === 'string' ? v.url : '');
+    if (!href) continue;
+    const platform = typeof v.platform === 'string' ? v.platform.trim() : '';
+    const label = `新窗口打开${platform ? '：' + platform : ''}`;
+    items.push(
+      `<li class="g4-video-item"><a class="g4-video-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-video-platform="${escapeHtml(platform)}">${escapeHtml(label)}</a></li>`,
+    );
+  }
+  if (!items.length) return '';
+  return (
+    '<div class="g4-video-links">'
+    + '<span class="g4-video-note">主观体验类视频素材，仅提供外链跳转，不抓取、不嵌入播放</span>'
+    + `<ul class="g4-video-list">${items.join('')}</ul>`
+    + '</div>'
+  );
+}
+
+/**
+ * 图片获取失败时的纯文字降级说明（含作品标题与作者署名，纯 textContent，不经 innerHTML）。
+ */
+export function placeImageFallbackText(item) {
+  const it = item && typeof item === 'object' ? item : {};
+  const parts = ['图片暂时无法显示，已降级为文字说明'];
+  if (it.title) parts.push(it.title);
+  if (it.author) parts.push(`摄影：${it.author}`);
+  if (it.changes) parts.push(it.changes);
+  return parts.join(' · ');
+}
+
+export async function mountPlaceImage(host, city, name, signal, records = catalogue, options = {}) {
   if (records.length > 500) return;
   const matches = records.filter(r => city && r.city === city && r.name === name);
   if (matches.length !== 1) return;
   const item = matches[0];
   const blob = await images.get(item, location.origin, signal);
-  if (!blob || signal.aborted) return;
+  if (signal.aborted) return;
+  if (!blob) {
+    // 014 US3：图片失败降级纯文字，不静默留白、不残留裂图
+    if (!host) return;
+    const fallback = node('figure', 'g4-photo g4-photo-fallback');
+    fallback.appendChild(node('figcaption', '', placeImageFallbackText(item)));
+    host.appendChild(fallback);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const figure = node('figure', 'g4-photo');
   const image = node('img');

@@ -2,11 +2,14 @@
 
 /* 仅供发现页使用。browse.css 的社区卡片和弹窗仍与个人页共享。 */
 :root {
-  --ink: #163e3b;
-  --teal: #0b655a;
-  --muted: #61726d;
-  --paper: #fbf9f3;
-  --rule: #dce1d8;
+  /* 与 style.css :root 冻结 token 逐一对齐（014 单点定义，不新增独立色值）：
+     --ink=--fg / --teal=--accent / --muted=--fg-mute / --paper=--bg / --rule=--line。
+     旧灰（对比不足）已清零，低对比一律换 #596B63（约 5.66:1）。 */
+  --ink: #163E3B;
+  --teal: #0B655A;
+  --muted: #596B63;
+  --paper: #FBF9F3;
+  --rule: #D6E1D9;
 }
 body {
   background: var(--paper);

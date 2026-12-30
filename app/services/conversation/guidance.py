@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional, Union
 
 from app.services import cities
+from app.services.conversation.itinerary_state import TIME_BASIS_REFERENCE
 from app.services.conversation.policies import _is_generate_intent
 from app.services.conversation.profile import MOTIVATIONS, _clean_field_value
 from wtt_core.profile import is_placeholder
@@ -245,6 +246,37 @@ def _companions_fallback(primary: Optional[str]) -> str:
     return lead + "这次谁一起去？可以选一个人、约上朋友，或者带上家人。"
 
 
+# ── I3-C：出发地（origin）按需询问 ──
+# 「询问一次、不重复追问」需要跨轮状态：决策函数只读内部标记
+# `_origin_asked`（`_` 键，public_profile / known_info 均不暴露）；
+# 调用方在选定 target_gap="origin" 后调用 mark_origin_asked() 并随会话
+# 画像持久化，用户拒绝或忽略即不再追问。
+
+ORIGIN_ASKED_KEY = "_origin_asked"
+
+
+def mark_origin_asked(profile: dict) -> None:
+    """标记本会话已按需询问过出发地（写内部 `_` 键，不对外暴露）。
+
+    `build_guidance_decision` 是纯函数，只读该标记、绝不写画像；
+    持久化由调用方（编排层）完成。未标记时同一画像可能再次命中
+    origin 分支——这正是「询问一次」与「忽略即止」的判定依据。
+    """
+    if isinstance(profile, dict):
+        profile[ORIGIN_ASKED_KEY] = True
+
+
+def _has_origin(profile: dict) -> bool:
+    """出发地是否有有效值（占位词/空 → 视为缺失）。"""
+    return bool(_clean_field_value(profile.get("origin")))
+
+
+def _origin_fallback(primary: Optional[str]) -> str:
+    lead = f"明白，这次是「{primary}」。" if primary else "好。"
+    return (lead + "你打算从哪个城市出发？可以选离家近的城市，"
+            "或者先不定出发地。")
+
+
 def _confirm_fallback(profile: dict, turn_threshold_only: bool) -> str:
     p = profile or {}
     parts = []
@@ -344,6 +376,11 @@ def build_guidance_decision(profile: dict, turn: int, user_text: str,
 
     纯函数：同输入同输出；只读 profile（绝不修改）；零模型调用。
     strategy_mode != "guided" 时返回 None（baseline 不产生决策，C2）。
+
+    I3-C：其余缺口齐/接近齐且目的地已定时，若出发地缺失且未问过
+    （`_origin_asked` 标记，见 mark_origin_asked），允许以
+    collect_single_constraint 单一话题按需询问一次 origin；
+    该分支不阻塞 ready，baseline/纯聊天模式绝不产生。
     """
     if strategy_mode != "guided":
         return None
@@ -355,6 +392,8 @@ def build_guidance_decision(profile: dict, turn: int, user_text: str,
     dest_open = _is_destination_open(p, text)
     has_hours = bool(p.get("hours"))
     has_companions = bool(p.get("companions"))
+    has_origin = _has_origin(p)
+    origin_asked = bool(p.get(ORIGIN_ASKED_KEY))
     # 与 _is_ready 的信息条件对齐：动机 +（时长或同伴）
     full_info = primary is not None and (has_hours or has_companions)
 
@@ -382,6 +421,13 @@ def build_guidance_decision(profile: dict, turn: int, user_text: str,
         action = "answer_user_question"
         target_gap = None
         reasons.append("user_question")
+    elif (full_info and not dest_open and not has_origin
+            and not origin_asked):
+        # I3-C：其余缺口齐/接近齐但出发地缺失 → 以单一话题按需询问一次
+        # origin（非阻塞；已问过或用户拒绝/忽略即不再追问）。
+        action = "collect_single_constraint"
+        target_gap = "origin"
+        reasons.append("no_origin")
     elif full_info:
         # 信息已齐（含首轮信息极全但轮数未达门槛）：只确认，不重复追问
         action = "confirm_and_propose"
@@ -422,8 +468,12 @@ def build_guidance_decision(profile: dict, turn: int, user_text: str,
     elif action == "offer_scene_options":
         fallback = _scene_fallback(primary)
     elif action == "collect_single_constraint":
-        fallback = (_hours_fallback(primary) if target_gap == "hours"
-                    else _companions_fallback(primary))
+        if target_gap == "hours":
+            fallback = _hours_fallback(primary)
+        elif target_gap == "companions":
+            fallback = _companions_fallback(primary)
+        else:  # origin（I3-C）
+            fallback = _origin_fallback(primary)
     else:  # confirm_and_propose
         fallback = _confirm_fallback(
             p, "turns_threshold_not_met" in reasons)
@@ -450,6 +500,48 @@ def build_guidance_decision(profile: dict, turn: int, user_text: str,
         required_elements=tuple(_REQUIRED_ELEMENTS[action]),
         fallback_text=fallback,
     )
+
+
+# ── 用时口径中英文映射（挂账⑨）──────────────────────────────
+# ⚠️ itinerary_state.TIME_BASIS_REFERENCE = "参考值"（领域对象口径）
+#    session_itineraries.time_basis = 'reference'（持久层存储口径）
+#    两者分叉会让 roundtrip 校验炸掉（validate_time_basis 只接受「参考值」）。
+#    映射只认这两个确定值，其余一律回落到「参考值」/reference ——
+#    绝不静默改写语义，也不把精准路线冒充参考值。
+
+TIME_BASIS_STORAGE_REFERENCE = "reference"
+
+_TIME_BASIS_TO_STORAGE = {
+    TIME_BASIS_REFERENCE: TIME_BASIS_STORAGE_REFERENCE,
+}
+
+_TIME_BASIS_FROM_STORAGE = {
+    TIME_BASIS_STORAGE_REFERENCE: TIME_BASIS_REFERENCE,
+    TIME_BASIS_REFERENCE: TIME_BASIS_REFERENCE,
+}
+
+
+def map_time_basis_to_storage(time_basis: Union[str, None]) -> str:
+    """领域口径「参考值」→ 持久层口径 'reference'。
+
+    未知值一律回落为 'reference'（与 session_itineraries 默认值一致），
+    绝不把精准路线等口径写进持久层冒充参考值。
+    """
+    key = str(time_basis or TIME_BASIS_REFERENCE).strip()
+    if key not in (TIME_BASIS_REFERENCE, TIME_BASIS_STORAGE_REFERENCE):
+        raise ValueError("未知行程用时口径，不得冒充参考值")
+    return TIME_BASIS_STORAGE_REFERENCE
+
+
+def map_time_basis_from_storage(time_basis: Union[str, None]) -> str:
+    """持久层口径 'reference' → 领域口径「参考值」（ItineraryState 校验用）。
+
+    未知值一律回落为「参考值」，保证 from_dict → validate_time_basis 往返不炸。
+    """
+    key = str(time_basis or TIME_BASIS_STORAGE_REFERENCE).strip()
+    if key not in _TIME_BASIS_FROM_STORAGE:
+        raise ValueError("未知行程用时口径，不得冒充参考值")
+    return _TIME_BASIS_FROM_STORAGE[key]
 
 
 # ── prompt 指令构造（C3：只追加，不删既有规则）──

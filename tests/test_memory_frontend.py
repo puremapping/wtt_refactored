@@ -62,6 +62,12 @@ EXPECTED_ENTRIES = {
 }
 
 
+OLD_DOUBLE_PATH_DIRS = (
+    "app/static",
+    "app/templates",
+)
+
+
 def _read_text(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
@@ -177,8 +183,23 @@ def test_guard_untouched_js_css_no_ltm_markers():
         text = _read_text(rel)
         assert "memory-panel" not in text, f"{rel} 不应包含 memory-panel（禁改文件）"
         assert "ltm-" not in text, f"{rel} 不应包含 ltm-（禁改文件）"
-    for rel in ("web/src/app.js", "app/static/app.js"):
-        assert "memory-panel" not in _read_text(rel), f"{rel} 不应包含 memory-panel（禁改文件）"
+    # 014 已把画像面板合法集成进 web/src/app.js（import ./memory-panel.js），
+    # 原「web/src/app.js 不得含 memory-panel」前提过时；防双路径目标不变：
+    # 旧双路径目录 app/static/ 与 app/templates/ 不得重新出现 memory-panel 引用或文件。
+    for old_dir in OLD_DOUBLE_PATH_DIRS:
+        base = ROOT / old_dir
+        assert base.is_dir(), f"旧双路径目录不存在：{old_dir}"
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            relpath = path.relative_to(ROOT).as_posix()
+            assert "memory-panel" not in path.name, (
+                f"{relpath} 不应存在 memory-panel 文件（防双路径）"
+            )
+            data = path.read_bytes()
+            assert b"memory-panel" not in data, (
+                f"{relpath} 不应包含 memory-panel 引用（防双路径）"
+            )
     assert ".ltm-" not in _read_text("web/src/style.css"), "web/src/style.css 不应包含 .ltm-"
 
 

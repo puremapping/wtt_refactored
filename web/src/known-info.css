@@ -79,7 +79,7 @@
 }
 
 .known-info-block .ki-btn:hover {
-  background: rgba(76, 141, 255, .14);
+  background: rgba(11, 101, 90, .12);
 }
 
 .known-info-block .ki-retract,
@@ -189,4 +189,23 @@
   border: 1px solid rgba(239, 83, 80, .3);
   border-radius: 7px;
   line-height: 1.5;
+}
+
+/* ── 014 I3-D（反馈第 54 条）：出发地等会话级可选项的空槽位条目 ── */
+
+.known-info-block .ki-cell-empty {
+  border-style: dashed;
+  background: none;
+}
+
+.known-info-block .ki-placeholder {
+  color: var(--fg-mute);
+  font-size: 12px;
+}
+
+/* 键盘焦点可见：沿用 P1/P12 全局 --focus token */
+.known-info-block .ki-btn:focus-visible,
+.known-info-block .ki-input:focus-visible {
+  outline: var(--focus-ring-width, 3px) solid var(--focus);
+  outline-offset: var(--focus-ring-offset, 2px);
 }

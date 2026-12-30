@@ -9,9 +9,10 @@
   - **最小暴露**：只由 `public_profile`（已剔 `_` 键）投影；`guidance` /
     策略 / 评估 persona / 密钥等内部域一律不出现。
   - **缺口与 004 对齐**：`missing` 取画像字段级缺口
-    （primary / destination / hours / companions），条件与 `_is_ready`
-    及 `guidance.build_guidance_decision` 的字段条件一致；
-    `primary/hours/companions` 标 `blocking_ready=True`。
+    （primary / destination / hours / companions + I3-C 的 origin），
+    条件与 `_is_ready` 及 `guidance.build_guidance_decision` 的字段条件一致；
+    `primary/hours/companions` 标 `blocking_ready=True`；
+    destination 与 origin（I3-C）不阻塞 ready，origin 优先级最低。
   - **不复制实时策略**：004 的 `destination_open` 是对话实时话术状态，
     清单只表现为「目的地待确认」，不重算意图文本。
   - `summary` 是派生概括，只读不可编辑。
@@ -47,10 +48,12 @@ FIELD_LABELS = {
 
 # ── 缺口字段（与 _is_ready / guidance 的字段条件一致）──
 # 阻塞 ready 的：primary（七类动机）、hours、companions
-# 不阻塞 ready 的：destination（目的地待确认不阻断信息齐备判定）
-GAP_FIELDS = ("primary", "hours", "companions", "destination")
+# 不阻塞 ready 的：destination（目的地待确认不阻断信息齐备判定）、
+#                  origin（I3-C：出发地是非阻塞缺口，优先级最低）
+GAP_FIELDS = ("primary", "hours", "companions", "destination", "origin")
 BLOCKING_READY_FIELDS = {"primary", "hours", "companions"}
-GAP_PRIORITY = {"primary": 1, "hours": 2, "companions": 3, "destination": 4}
+GAP_PRIORITY = {"primary": 1, "hours": 2, "companions": 3,
+                "destination": 4, "origin": 5}
 
 # 内部/策略域 —— 双保险：即便有人绕过 public_profile 塞进来也不展示
 _FORBIDDEN_FIELD_PREFIXES = ("_",)
@@ -102,17 +105,25 @@ def _has_companions(profile: dict) -> bool:
     return bool(clean_field_value(profile.get("companions")))
 
 
+def _has_origin(profile: dict) -> bool:
+    """出发地是否有有效值（占位词/空 → 视为缺失；I3-C 非阻塞缺口）。"""
+    return bool(clean_field_value(profile.get("origin")))
+
+
 def _missing_gaps(profile: dict) -> list:
     """字段级缺口（与 `_is_ready` / guidance 字段条件一致）。
 
-    丰富性字段（origin/pace/secondary/interests/avoid/must_see/强度）
-    **不计入**阻塞 ready 的主缺口。
+    丰富性字段（pace/secondary/interests/avoid/must_see/强度）
+    **不计入**任何缺口；origin（I3-C）作为**非阻塞**缺口加入
+    （`blocking_ready=False`，优先级低于既有四字段），不改变
+    既有四字段的条件与优先级。
     """
     checks = (
         ("primary", _has_primary),
         ("hours", _has_hours),
         ("companions", _has_companions),
         ("destination", _has_destination),
+        ("origin", _has_origin),
     )
     gaps = []
     for field, ok in checks:

@@ -10,6 +10,23 @@ async function library() {
   return L;
 }
 
+function basisNote(plan, stop = null, leg = null) {
+  const basis = plan.time_basis || { kind: 'reference', label: '用时参考' };
+  const provenance = leg?.source ? leg : (stop?.precise_route?.source ? stop.precise_route : null);
+  if (provenance) {
+    return '本段来源：' + provenance.source +
+      (provenance.time_basis ? '（' + provenance.time_basis + '）' : '');
+  }
+  // 未选中具体站时给全览口径；选中参考段时只标「用时参考」，不借用精准来源。
+  if (basis.kind === 'precise' && !stop) {
+    const sources = [...new Set(plan.stops.map(s => s.precise_route?.source).filter(Boolean))];
+    const mixed = plan.stops.some(s => !s.precise_route);
+    return '逐段来源：' + (sources.join('、') || basis.source || '精准路线') +
+      (mixed ? '；其余用时参考' : '');
+  }
+  return '用时参考';
+}
+
 export function fitRoute(map, points) {
   if (points.length === 1) map.setView(points[0][0].coord, 13, { animate: false });
   if (points.length > 1) map.fitBounds(points.map(group => group[0].coord), {
@@ -72,9 +89,11 @@ export function createTripMap(host, plan, selection, load = library) {
       const active = to === id;
       layer.setStyle({ weight: active ? 5 : 3, dashArray: active ? null : '6 6' });
     }
+    const leg = legs.find(item => item.to === id);
     tip.textContent = (stop ? stop.number + ' · ' + stop.name +
       (stop.coord ? '　' + stop.arrive : ' · 未定位') : '全览 · ' +
       plan.stops.filter(s => s.coord).length + '/' + plan.stops.length + ' 站已定位') +
+      '　' + basisNote(plan, stop, leg) +
       '　访问顺序示意，非导航';
     if (center && stop?.coord && host.clientWidth) {
       overview = false;
@@ -160,11 +179,16 @@ export function createTripMap(host, plan, selection, load = library) {
     map.invalidateSize({ pan: false, animate: false });
     fitRoute(map, points);
     overview = true;
-    for (const { to, path } of legs) {
-      L.polyline(path, { color: '#fff', weight: 8, interactive: false }).addTo(map);
-      const layer = L.polyline(path, { color: '#0b655a', interactive: false }).addTo(map);
-      lines.push({ layer, to });
+    for (const leg of legs) {
+      const provenance = leg.source ? leg.source + (leg.time_basis ? ' · ' + leg.time_basis : '') : '';
+      L.polyline(leg.path, { color: '#fff', weight: 8, interactive: false }).addTo(map);
+      const layer = L.polyline(leg.path, { color: '#0b655a', interactive: false }).addTo(map);
+      if (provenance && typeof layer.bindTooltip === 'function') {
+        layer.bindTooltip(provenance, { sticky: true });
+      }
+      lines.push({ layer, to: leg.to });
     }
+    // 标记按站点最终顺序创建，编号与列表行保持一致。
     for (const group of points) {
       const caption = group[0].number + (group.length > 1 ? '+' : '');
       const el = button('', e => {

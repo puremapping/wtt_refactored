@@ -1,5 +1,51 @@
 import { text } from './g4-cards.js';
 
+const REFERENCE_LABEL = '用时参考';
+const PRECISE_LABEL = '精准路线';
+
+function preciseRoute(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = text(raw.source);
+  const routeId = text(raw.route_id);
+  if (!source && !routeId) return null;
+  return {
+    source, route_id: routeId,
+    id_basis: text(raw.id_basis),
+    time_basis: text(raw.time_basis) || PRECISE_LABEL,
+  };
+}
+
+function timeBasis(data, stops) {
+  const raw = data?.time_basis;
+  let kind = 'reference';
+  let label = '';
+  let source = '';
+  let marker = '';
+  if (typeof raw === 'string') {
+    label = text(raw);
+    if (label.includes('精准')) kind = 'precise';
+  } else if (raw && typeof raw === 'object') {
+    if (raw.kind === 'precise') kind = 'precise';
+    label = text(raw.label);
+    source = text(raw.source);
+    marker = text(raw.marker);
+  }
+  const precise = data?.precise_route;
+  if (precise && typeof precise === 'object') {
+    if (text(precise.time_basis).includes('精准') ||
+        (Array.isArray(precise.legs) && precise.legs.length)) kind = 'precise';
+    source = source || text(precise.source);
+    marker = marker || text(precise.route_id);
+  }
+  if (kind === 'precise') {
+    const sources = [...new Set(stops.map(s => s.precise_route?.source).filter(Boolean))];
+    source = source || sources.join('/');
+    return { kind, label: label && !label.includes('参考') ? label : PRECISE_LABEL, source, marker };
+  }
+  // 默认与降级一律披露为「用时参考」，不把估算值包装成精准导航。
+  return { kind: 'reference', label: REFERENCE_LABEL, source: source || 'route_estimate', marker };
+}
+
 function project(stop) {
   const { lat, lon } = stop;
   // Leaflet Web Mercator 的投影范围。不把 null 和空字符串转成 0。
@@ -12,6 +58,7 @@ function project(stop) {
     metro: text(stop.metro), level: text(stop.level),
     crowd: Number.isFinite(stop.crowd) ? Math.round(stop.crowd) : null,
     reasons: Array.isArray(stop.reasons) ? stop.reasons.map(text).filter(Boolean) : [],
+    precise_route: preciseRoute(stop.precise_route),
   };
 }
 
@@ -43,6 +90,7 @@ export function makePlan(data, revision, previous = null) {
   const km = data.total_distance_km;
   return {
     revision, stops, city,
+    time_basis: timeBasis(data, stops),
     distance: Number.isFinite(km) && km >= 0 ? km : null,
     hours: Number.isFinite(data.hours) && data.hours > 0 ? data.hours : null,
   };
@@ -58,12 +106,17 @@ export function routeLayers(stops) {
     points.get(k).push(s);
     const prev = stops[i - 1];
     if (prev?.coord && prev.coord.join(',') !== k) {
-      legs.push({ to: s.id, path: [prev.coord, s.coord] });
+      const leg = { to: s.id, path: [prev.coord, s.coord] };
+      // 仅实际带有精准路段的站点附上逐段出处，参考段保持原样。
+      const p = s.precise_route;
+      if (p) Object.assign(leg, {
+        source: p.source, route_id: p.route_id, id_basis: p.id_basis, time_basis: p.time_basis,
+      });
+      legs.push(leg);
     }
   });
   return { points: [...points.values()], legs };
 }
-
 export function createSelection(onChange) {
   let plan = null;
   let selectedStopId = null;

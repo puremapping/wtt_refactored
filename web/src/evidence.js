@@ -9,6 +9,7 @@ const STATUS_LABELS = {
   consistent: '来源一致',
   conflicting: '客观事实冲突',
   divergent_opinion: '主观观点分歧',
+  divergent: '主观观点分歧',
   single_source: '单一来源',
   empty: '暂无证据',
 };
@@ -74,20 +75,31 @@ export function renderCitation(citation, feedbackItem) {
   parts.push('</div>');
 
   parts.push('<div class="ev-citation-meta">');
-  if (c.evidence_time) {
-    parts.push(`<span class="ev-time">${escapeHtml(c.evidence_time)}</span>`);
+  // 014 data-model「证据与视频外链呈现对象.citations」：兼容 source_time / subjectivity 字段名
+  const citationTime = c.evidence_time !== null && c.evidence_time !== undefined && String(c.evidence_time).trim() !== ''
+    ? c.evidence_time
+    : c.source_time;
+  if (citationTime) {
+    parts.push(`<span class="ev-time">${escapeHtml(citationTime)}</span>`);
   }
   const timeBasisText = TIME_BASIS_LABELS[c.time_basis] || (c.time_basis ? String(c.time_basis) : '');
   if (timeBasisText) {
     parts.push(`<span class="ev-time-basis">${escapeHtml(timeBasisText)}</span>`);
   }
-  const typeText = EVIDENCE_TYPE_LABELS[c.evidence_type] || (c.evidence_type ? String(c.evidence_type) : '');
+  const typeRaw = c.evidence_type || c.subjectivity;
+  const typeText = EVIDENCE_TYPE_LABELS[typeRaw] || (typeRaw ? String(typeRaw) : '');
   if (typeText) {
     parts.push(`<span class="ev-type">${escapeHtml(typeText)}</span>`);
   }
   const credText = CREDIBILITY_LABELS[c.credibility] || (c.credibility ? String(c.credibility) : '');
   if (credText) {
     parts.push(`<span class="ev-credibility">可信度：${escapeHtml(credText)}</span>`);
+  }
+  // 014：交叉验证状态逐条展示（一致/冲突/分歧/单一来源/暂无记录），不隐藏
+  if (c.cross_validation_status) {
+    parts.push(
+      `<span class="ev-xv ${statusBadgeClass(c.cross_validation_status)}">交叉验证：${escapeHtml(statusLabel(c.cross_validation_status))}</span>`,
+    );
   }
   parts.push('</div>');
 
@@ -154,6 +166,11 @@ export function renderDimensionGroup(group, options) {
     parts.push('<div class="ev-demo-note">仅演示数据</div>');
   }
 
+  // 014 contracts §5：冲突/分歧双方并列展示，均不隐藏
+  if (g.status === 'conflicting' || g.status === 'divergent' || g.status === 'divergent_opinion') {
+    parts.push('<div class="ev-conflict-note">以下为冲突或分歧双方来源，并列展示、均不隐藏，请自行比对判断</div>');
+  }
+
   if (g.status === 'empty' || citations.length === 0) {
     parts.push('<div class="ev-empty-state">暂无来源记录（暂无证据）</div>');
   }
@@ -171,6 +188,54 @@ export function renderDimensionGroup(group, options) {
     parts.push(`<div class="ev-citation-list">${rendered}</div>`);
   }
 
+  parts.push('</div>');
+  return parts.join('');
+}
+
+/* ==========================================================================
+ * 014 US3（P11-A · T019）：platform_aggregate 主观口碑与官方数据并列呈现
+ * 纯追加，不改变 007/008/009 既有逻辑与导出。
+ * ========================================================================== */
+
+/**
+ * 平台聚合评分与官方数据并列展示；聚合分按既有公开评分规则标注为主观口碑，
+ * 显式标注「非官方」，不冒充官方结论（014 data-model「证据与视频外链呈现对象.platform_aggregate」）。
+ * @param {object|null} aggregate 后端 platform_aggregate（score/scale/basis/subjectivity/official）
+ * @param {object|null} officialData 官方数据（{label, value}），可为空
+ * @returns {string} HTML
+ */
+export function renderPlatformAggregate(aggregate, officialData) {
+  const pa = aggregate && typeof aggregate === 'object' ? aggregate : null;
+  const of = officialData && typeof officialData === 'object' ? officialData : null;
+  if (!pa && !of) return '';
+  const parts = [];
+  parts.push('<div class="ev-aggregate">');
+  if (of) {
+    parts.push('<div class="ev-official-row">');
+    parts.push('<span class="ev-official-badge">官方数据</span>');
+    const officialText = [of.label, of.value === null || of.value === undefined ? '' : String(of.value)]
+      .filter(Boolean)
+      .map(escapeHtml)
+      .join('：');
+    if (officialText) {
+      parts.push(`<span class="ev-official-value">${officialText}</span>`);
+    }
+    parts.push('</div>');
+  }
+  if (pa) {
+    const scaleSuffix = typeof pa.scale === 'number' && pa.scale > 0 ? ` / ${pa.scale}` : '';
+    parts.push('<div class="ev-platform-row">');
+    parts.push('<span class="ev-platform-badge">平台聚合评分（主观口碑）</span>');
+    parts.push(`<span class="ev-platform-value">${escapeHtml(pa.score)}${escapeHtml(scaleSuffix)}</span>`);
+    if (pa.basis) {
+      parts.push(`<span class="ev-platform-basis">依据：${escapeHtml(pa.basis)}</span>`);
+    }
+    // 聚合分不得混成官方结论：official !== true 时一律标注非官方
+    if (pa.official !== true) {
+      parts.push('<span class="ev-not-official">非官方，不作为官方结论</span>');
+    }
+    parts.push('</div>');
+  }
   parts.push('</div>');
   return parts.join('');
 }
@@ -1065,6 +1130,60 @@ function renderFeedbackSummary(items) {
   }
   parts.push('</div>');
   return parts.join('');
+}
+
+/* ==========================================================================
+ * 014 I3-B（反馈 56）：消息内行内编号引用 + <details> 可展开来源卡
+ * 纯追加：复用既有 renderCitation / renderDimensionGroup，不改旧导出。
+ * 独立「来源与交叉验证」侧栏面板已从 chat.html 移除，来源改随 AI 回复呈现。
+ * ========================================================================== */
+
+/**
+ * 聊天响应带来源时，渲染消息内行内编号引用与可展开来源卡。
+ * 接受两种来源形状（均为 additive 可选字段，缺失即无来源）：
+ *   - citations：扁平引用数组，逐条编号 [1]、[2]…，每卡一个 <details>；
+ *   - citation_groups / evidence_groups：维度分组，复用 renderDimensionGroup，
+ *     冲突/分歧双方并列可见（沿用其 ev-conflict-note 提示），整组一个 <details>。
+ * 所有动态文本经 escapeHtml / safeUrl（由既有渲染函数保证）。
+ * @param {object|null} payload 聊天响应（或仅含来源字段的对象）
+ * @returns {string} HTML；无来源时返回空串（不渲染空引用区）
+ */
+export function renderInlineSourceCitations(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const citations = Array.isArray(p.citations) ? p.citations.filter(Boolean) : [];
+  const rawGroups = Array.isArray(p.citation_groups) ? p.citation_groups
+    : (Array.isArray(p.evidence_groups) ? p.evidence_groups : []);
+  const groups = rawGroups.filter(Boolean);
+  if (citations.length === 0 && groups.length === 0) return '';
+
+  const cards = [];
+  let n = 0;
+  for (const c of citations) {
+    n += 1;
+    cards.push(
+      '<details class="ev-inline-source-card">'
+      + `<summary><span class="ev-inline-index">[${n}]</span> ${escapeHtml(c.source_name)}</summary>`
+      + renderCitation(c)
+      + '</details>',
+    );
+  }
+  for (const g of groups) {
+    n += 1;
+    const label = [g.city, g.name].filter(Boolean).join(' · ')
+      || g.dimension_label || g.dimension || '来源分组';
+    cards.push(
+      '<details class="ev-inline-source-card ev-inline-source-group">'
+      + `<summary><span class="ev-inline-index">[${n}]</span> ${escapeHtml(label)}</summary>`
+      + renderDimensionGroup(g)
+      + '</details>',
+    );
+  }
+  return (
+    '<details class="ev-inline-sources">'
+    + `<summary>来源与交叉验证（${n}）</summary>`
+    + `<div class="ev-inline-source-list">${cards.join('')}</div>`
+    + '</details>'
+  );
 }
 
 function bindFeedbackDelegation(panel) {

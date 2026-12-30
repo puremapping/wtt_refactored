@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""长期记忆路由（010 US1：候选提取、候选列表/处理、记忆列表）。"""
+"""长期记忆路由（010 US1：候选提取、候选列表/处理、记忆列表；013 US3：单一画像文档、局部编辑留痕与强意图查询经既有入口 additive 暴露）。"""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 import app.core.config as config
@@ -62,14 +62,33 @@ async def set_auto_extract(request: Request, user: dict = Depends(require_user))
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
         raise HTTPException(status_code=400, detail="enabled 必须是布尔值")
+    auto_write = body.get("auto_write_enabled")
+    if "auto_write_enabled" in body and not isinstance(auto_write, bool):
+        raise HTTPException(status_code=400, detail="auto_write_enabled 必须是布尔值")
     svc.set_auto_extract_enabled(str(user["id"]), enabled)
-    return {"ok": True, "enabled": bool(svc.auto_extract_enabled(str(user["id"])))}
+    result = {"ok": True, "enabled": bool(svc.auto_extract_enabled(str(user["id"])))}
+    if "auto_write_enabled" in body:
+        uid = str(user["id"])
+        result["auto_write_enabled"] = svc.set_auto_write_enabled(uid, auto_write)
+        # 旧布尔字段仍表示有效状态；用户保存值与平台总闸另行明确返回。
+        result["auto_write_state"] = svc.auto_write_state(uid)
+    return result
 
 
 @router.get("")
-async def list_memories(user: dict = Depends(require_user)):
-    items = svc.list_memories(str(user["id"]))
-    return {"ok": True, "items": items}
+async def list_memories(request: Request, user: dict = Depends(require_user)):
+    uid = str(user["id"])
+    items = svc.list_memories(uid)
+    result = {"ok": True, "items": items}
+    if request.query_params.get("view") == "013":
+        result.update({
+            "profile_doc": svc.profile_doc(uid),
+            "edit_log": svc.edit_log(uid),
+            "strong_intent_constraints": svc.strong_intent_constraints(uid),
+            "auto_write_enabled": svc.auto_write_enabled(uid),
+            "auto_write_state": svc.auto_write_state(uid),
+        })
+    return result
 
 
 @router.get("/candidates")
@@ -93,15 +112,25 @@ async def refresh_candidates(request: Request, user: dict = Depends(require_user
         or len(session_id) > svc.MAX_SESSION_ID_LEN
     ):
         raise HTTPException(status_code=400, detail="session_id 不合法")
+    uid = str(user["id"])
+    sid = session_id.strip()
     try:
-        items = svc.refresh_candidates(
-            {"id": str(user["id"])}, session_id.strip()
-        )
+        items = svc.refresh_candidates({"id": uid}, sid)
+        items = svc.filter_candidates_by_strong_intents(uid, items)
     except svc.NotFoundError:
         raise HTTPException(status_code=404, detail="会话不存在") from None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-    return {"ok": True, "items": items}
+    resp = {"ok": True, "items": items}
+    if body.get("include_profile_doc") is True or body.get("view") == "013":
+        resp.update({
+            "profile_doc": svc.profile_doc(uid),
+            "edit_log": svc.edit_log(uid),
+            "strong_intent_constraints": svc.strong_intent_constraints(uid),
+            "auto_write_enabled": bool(svc.auto_write_enabled(uid)),
+            "auto_write_state": svc.auto_write_state(uid),
+        })
+    return resp
 
 
 @router.post("/candidates/{cid}")
@@ -135,18 +164,42 @@ async def update_memory(
     body = await _read_json_object(request)
     if "value" not in body:
         raise HTTPException(status_code=400, detail="缺少 value 字段")
+    uid = str(user["id"])
+    # 复用既有动态路径提供画像局部编辑，不增加 OpenAPI 路径；普通记忆编辑由服务原子留痕。
+    if mid == "edit-log":
+        raise HTTPException(status_code=400, detail="编辑记录仅支持读取或清空")
+    if mid == "profile-doc":
+        if "before" not in body:
+            raise HTTPException(status_code=400, detail="画像局部编辑必须提供 before 字段")
+        try:
+            return {"ok": True, **svc.record_user_edit(
+                uid, body.get("section"), body["before"], body["value"]
+            ), "auto_write_state": svc.auto_write_state(uid)}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
     try:
-        m = svc.update_memory(str(user["id"]), mid, body["value"])
+        m = svc.update_memory(uid, mid, body["value"])
     except svc.NotFoundError:
         raise HTTPException(status_code=404, detail="记录不存在") from None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
-    return {"ok": True, "memory": m}
+    resp = {"ok": True, "memory": m}
+    if body.get("include_profile_doc") is True:
+        resp.update({
+            "profile_doc": svc.profile_doc(uid),
+            "edit_log": svc.edit_log(uid),
+            "strong_intent_constraints": svc.strong_intent_constraints(uid),
+        })
+    return resp
 
 
 @router.delete("/{mid}")
 async def delete_memory(mid: str, user: dict = Depends(require_user)):
     _check_write_limit(user)
+    if mid == "edit-log":
+        return {"ok": True, "cleared": svc.clear_edit_log(str(user["id"]))}
+    if mid == "profile-doc":
+        raise HTTPException(status_code=400, detail="画像文档不支持逐项记忆删除；请按小标题局部编辑")
     ok_del = svc.delete_memory(str(user["id"]), mid)
     if not ok_del:
         raise HTTPException(status_code=404, detail="记录不存在")

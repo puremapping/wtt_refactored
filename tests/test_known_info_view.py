@@ -4,9 +4,10 @@
 
   - `groups[]`：仅含当前有值的**公开**字段，按 scalar/list 分组，label 为
     服务端中文常量；`summary` 只读（editable=False），其余结构化字段可编辑。
-  - `missing[]`：字段级缺口（primary/destination/hours/companions），
-    与 `_is_ready` / 004 guidance 的字段条件一致；primary/hours/companions
-    标 `blocking_ready=True`（destination 不阻塞 ready）。
+  - `missing[]`：字段级缺口（primary/destination/hours/companions +
+    I3-C 的 origin），与 `_is_ready` / 004 guidance 的字段条件一致；
+    primary/hours/companions 标 `blocking_ready=True`（destination 与
+    origin 不阻塞 ready，origin 优先级最低）。
   - 最小暴露：`_` 前缀键、`guidance`、策略/评估/密钥字段一律不出现。
   - 空画像 → `empty=True`。
   - 纯函数：零 LLM、零网络、零 DB；不改入参；同输入同输出。
@@ -22,8 +23,8 @@ from wtt_core.profile import MOTIVATIONS
 
 
 # ── 服务端常量（视图的展示契约）──
-
-GAP_FIELDS = {"primary", "destination", "hours", "companions"}
+# I3-C：origin（出发地）为**非阻塞**缺口，优先级低于既有四字段。
+GAP_FIELDS = {"primary", "destination", "hours", "companions", "origin"}
 
 
 def _view(profile, turn=1, ready=False):
@@ -41,7 +42,7 @@ def _gap_fields(view):
 # ── 空态 ──
 
 def test_empty_profile_is_empty_state():
-    """空画像 → empty=True，无分组，四项缺口全在。"""
+    """空画像 → empty=True，无分组，五项缺口全在（含 I3-C origin）。"""
     v = _view({}, turn=0, ready=False)
     assert v["empty"] is True
     assert v["groups"] == []
@@ -176,46 +177,50 @@ def test_no_underscore_keys_anywhere_in_view():
 # ── 缺口 ──
 
 def test_missing_fields_and_blocking_flags():
-    """缺口字段集合固定；primary/hours/companions 阻塞 ready，destination 不阻塞。"""
+    """缺口字段集合固定；primary/hours/companions 阻塞 ready，destination/origin 不阻塞。"""
     v = _view({"destination": "成都"}, turn=1, ready=False)
-    assert set(_gap_fields(v)) == {"primary", "hours", "companions"}
+    assert set(_gap_fields(v)) == {"primary", "hours", "companions", "origin"}
     blocking = {m["field"]: m["blocking_ready"] for m in v["missing"]}
     assert blocking["primary"] is True
     assert blocking["hours"] is True
     assert blocking["companions"] is True
+    assert blocking["origin"] is False
 
     v2 = _view({"primary": "美食/感官", "hours": 8, "companions": "父母"},
                turn=1, ready=False)
-    assert set(_gap_fields(v2)) == {"destination"}
+    assert set(_gap_fields(v2)) == {"destination", "origin"}
     assert v2["missing"][0]["blocking_ready"] is False
 
 
 def test_missing_priority_is_stable_and_ordered():
-    """缺口优先级：数字越小越优先，且顺序稳定。"""
+    """缺口优先级：数字越小越优先，且顺序稳定（origin 最低，I3-C）。"""
     v = _view({}, turn=0, ready=False)
     prio = {m["field"]: m["priority"] for m in v["missing"]}
     assert prio["primary"] == 1
     assert prio["hours"] == 2
     assert prio["companions"] == 3
     assert prio["destination"] == 4
+    assert prio["origin"] == 5
     order = [m["field"] for m in v["missing"]]
     assert order == sorted(order, key=lambda f: prio[f])
 
 
 def test_richness_fields_never_become_gaps():
-    """丰富性字段（origin/pace/secondary/interests/avoid/must_see/强度）不进缺口。"""
+    """丰富性字段（pace/secondary/interests/avoid/must_see/强度）不进缺口；
+    origin 例外（I3-C）：作为非阻塞缺口出现，且不影响其他丰富性字段。"""
     v = _view({"primary": "美食/感官", "destination": "成都", "hours": 8,
                "companions": "父母", "origin": "", "pace": "",
                "secondary": [], "interests": [], "avoid": [],
                "must_see": [], "primary_intensity": 0})
-    assert v["missing"] == []
+    assert _gap_fields(v) == ["origin"]
+    assert v["missing"][0]["blocking_ready"] is False
 
 
 def test_placeholder_values_count_as_missing():
     """占位词（未知/随便/都行）视为缺失。"""
     v = _view({"primary": "美食/感官", "destination": "未知",
                "hours": 8, "companions": "随便"})
-    assert set(_gap_fields(v)) == {"destination", "companions"}
+    assert set(_gap_fields(v)) == {"destination", "companions", "origin"}
 
 
 def test_invalid_hours_counts_as_missing():

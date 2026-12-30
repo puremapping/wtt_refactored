@@ -3,10 +3,33 @@ import hmac
 import json
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from app.core import config, db
-from app.services.agent_protocols import PROTOCOLS
-from app.services.agent_runtime import ExternalAgent, is_valid_endpoint
+from app.services.agent_protocols import (
+    CONSENT_FIELDS,
+    DEFAULT_PERSONAL_DATA_OPT_IN,
+    PERSONAL_DATA_WHITELIST,
+    PER_TURN_PREVIEW_ENABLED,
+    PROTOCOLS,
+    SIMULATION_LABEL,
+    SIMULATION_MODES,
+)
+from app.services.agent_runtime import Answer, ExternalAgent, is_valid_endpoint
+
+# 演示态三态模拟与真实机构白名单严格分开（data-model.md §7 / spec.md FR-021）
+DEMO_MODES = SIMULATION_MODES
+DEMO_SIMULATION_MARKER = "【演示模拟】"
+DEMO_AGENCY = {
+    "agency_name": "演示文旅局（合成）",
+    "deployer": "平台演示模拟",
+    "domain": "demo.invalid",
+    "is_simulated": True,
+}
+DEMO_AGENCIES = (DEMO_AGENCY,)
+# 离线态无任何已测通且已授权的真实机构；真实白名单只由真实发布 + 接入测试构成
+REAL_AGENCY_WHITELIST = ()
+DEMO_DOMAINS = frozenset(a["domain"] for a in DEMO_AGENCIES)
 
 
 CONFIG_FIELDS = ("endpoint", "protocol", "auth", "region")
@@ -181,3 +204,75 @@ def run_test(team_id: str, body: dict) -> dict:
             WHERE excluded.attempt_id > agent_test_results.attempt_id
             """, (team_id, key, attempt_id, code, elapsed_ms, tested_at))
     return _public_result(code, elapsed_ms, tested_at)
+
+
+# ──────────────────────────────────────────────────────────────
+# 演示态三态模拟（与真实机构白名单严格分开，零外发、零模型调用）
+# ──────────────────────────────────────────────────────────────
+
+
+def simulate_demo_state(state: str, *, agency_name: str = "",
+                        question: str = "") -> Answer:
+    """离线模拟机构答复三态：正常 / 空返回 / 超时，答复带模拟标识。"""
+    if state not in DEMO_MODES:
+        raise ValueError(f"未知演示态: {state}（仅支持 {'/'.join(DEMO_MODES)}）")
+    name = agency_name or DEMO_AGENCY["agency_name"]
+    source = f"{SIMULATION_LABEL}：{name}"
+    if state == "normal":
+        text = (f"{DEMO_SIMULATION_MARKER}{name} 的合成演示答复："
+                "仅用于离线三态模拟，非真实机构结论，不代表平台官方背书。")
+        return Answer(text, source=source, agency_name=name, is_simulated=True)
+    reason = (f"{DEMO_SIMULATION_MARKER}空返回" if state == "empty"
+              else f"{DEMO_SIMULATION_MARKER}超时")
+    return Answer("", degraded=True, reason=reason, source=source,
+                  agency_name=name, is_simulated=True)
+
+
+def run_demo_simulation() -> dict:
+    """一次性返回三态模拟结果；模拟机构绝不进入真实机构白名单。"""
+    results = {state: simulate_demo_state(state).to_dict() for state in DEMO_MODES}
+    return {
+        "is_simulated": True,
+        "simulation_label": SIMULATION_LABEL,
+        "marker": DEMO_SIMULATION_MARKER,
+        "modes": results,
+        "demo_agencies": [dict(a) for a in DEMO_AGENCIES],
+        "real_agency_whitelist": list(REAL_AGENCY_WHITELIST),
+        "separated_from_real": True,
+        "per_turn_preview_enabled": PER_TURN_PREVIEW_ENABLED,
+    }
+
+
+def real_agency_whitelist(conn=None) -> list[dict]:
+    """真实机构白名单：仅已发布外站智能体且当前配置接入测试通过者，排除演示域。"""
+    if conn is None:
+        with db.connect() as opened:
+            return real_agency_whitelist(opened)
+    _ensure_results(conn)
+    rows = conn.execute(
+        "SELECT a.team_id, a.team_name, a.name, a.endpoint FROM agents a "
+        "WHERE a.kind='external' AND a.status='published' AND a.deleted_at IS NULL"
+    ).fetchall()
+    out = []
+    passed = {
+        r[0] for r in conn.execute(
+            "SELECT fingerprint FROM agent_test_results WHERE code='passed'")
+    }
+    for row in rows:
+        item = dict(row)
+        host = (urlsplit(item.get("endpoint") or "").hostname or "").lower()
+        if not host or host in DEMO_DOMAINS or host.endswith(".invalid"):
+            continue
+        if fingerprint(item) not in passed:
+            continue
+        out.append({"agency_name": item.get("team_name") or item.get("name") or "",
+                    "domain": host, "is_simulated": False})
+    return out
+
+
+def is_real_agency_allowed(row: dict, conn=None) -> bool:
+    """演示机构或未测通机构不得进入真实外发白名单。"""
+    domain = (urlsplit((row or {}).get("endpoint") or "").hostname or "").lower()
+    if not domain or domain in DEMO_DOMAINS or domain.endswith(".invalid"):
+        return False
+    return any(item["domain"] == domain for item in real_agency_whitelist(conn))

@@ -23,6 +23,7 @@ function esc(s) {
 let me = null;
 
 // ── 页签 ──
+function bindTabs() {
 $$('.me-tab').forEach((btn) => {
   btn.onclick = () => {
     $$('.me-tab').forEach(b => b.classList.remove('active'));
@@ -35,6 +36,7 @@ $$('.me-tab').forEach((btn) => {
     if (btn.dataset.pane === 'messages') loadMessages();
   };
 });
+}
 
 // ── 回忆 ──
 async function loadMemories() {
@@ -148,6 +150,7 @@ async function loadProfile() {
   } catch (e) { /* 忽略 */ }
 }
 
+function bindActions() {
 $('#set-save').onclick = async () => {
   try {
     await api('/api/me/profile', {
@@ -177,9 +180,9 @@ $('#btn-ai').onclick = () => {
   const q = $('#search-input').value.trim();
   location.href = '/chat' + (q ? '?q=' + encodeURIComponent(q) : '');
 };
+}
 
-// ── 初始化 ──
-(async function init() {
+async function initMe() {
   try {
     const d = await api('/api/auth/me');
     me = d.user;
@@ -192,4 +195,104 @@ $('#btn-ai').onclick = () => {
   $('#me-content').classList.remove('hidden');
   await loadProfile();
   loadMemories();
-})();
+
+  // ── 014 US2（T014）：画像自动记录三态（总闸关闭如实显示） ──
+  if (typeof document.createElement === 'function') {
+    const settingsCard = document.querySelector('#pane-settings .me-card');
+    if (settingsCard && !document.getElementById('auto-write-panel')) {
+      const host = document.createElement('div');
+      host.id = 'auto-write-panel';
+      settingsCard.appendChild(host);
+      mountAutoWriteState(host, {
+        load: async () => {
+          const d = await api('/api/memories?view=013');
+          return d.auto_write_state;
+        },
+      }).catch(() => {});
+    }
+  }
+}
+
+function bootstrapMe() {
+  if (typeof document === 'undefined') return;
+  bindTabs();
+  bindActions();
+  initMe();
+}
+
+if (typeof document !== 'undefined') bootstrapMe();
+
+// ── 014 US2（T014）画像自动记录三态呈现 ──
+
+export function presentAutoWriteState(state) {
+  const s = state && typeof state === 'object' ? state : {};
+  const userEnabled = s.user_enabled === true;
+  const globalEnabled = s.global_enabled === true;
+  const effectiveEnabled = (typeof s.effective_enabled === 'boolean')
+    ? s.effective_enabled : (userEnabled && globalEnabled);
+  const globalOff = !globalEnabled;
+  const rows = [
+    { key: 'user', label: '用户选择', value: userEnabled ? '已开启' : '已关闭', enabled: userEnabled, hint: '你是否允许画像自动记录' },
+    { key: 'global', label: '平台总闸', value: globalEnabled ? '已开启' : '已关闭', enabled: globalEnabled, hint: '平台自动记录总闸' },
+    { key: 'effective', label: '实际生效', value: effectiveEnabled ? '已开启' : '已关闭', enabled: effectiveEnabled, hint: '用户选择与平台总闸同时开启才生效' },
+  ];
+  let summary;
+  if (globalOff) {
+    summary = '平台自动记录总闸当前关闭：你的选择会保留，但画像不会被自动记录。';
+  } else if (userEnabled && effectiveEnabled) {
+    summary = '自动记录已开启并实际生效。';
+  } else if (!userEnabled) {
+    summary = '你已关闭画像自动记录，平台总闸开启但不会自动记录。';
+  } else {
+    summary = '自动记录未生效，请检查用户选择与平台总闸。';
+  }
+  return { userEnabled, globalEnabled, effectiveEnabled, globalOff, rows, summary, honest: effectiveEnabled === (userEnabled && globalEnabled) };
+}
+
+export function autoWriteStateHtml(state) {
+  const vm = presentAutoWriteState(state);
+  const rowsHtml = vm.rows.map((r) => {
+    return `<div class="aw-row" data-aw="${escapeHtml(r.key)}">
+  <span class="aw-label">${escapeHtml(r.label)}</span>
+  <span class="aw-value ${r.enabled ? 'on' : 'off'}">${escapeHtml(r.value)}</span>
+  <span class="aw-hint dim">${escapeHtml(r.hint)}</span>
+</div>`;
+  }).join('');
+  const note = vm.globalOff
+    ? '<p class="aw-note aw-warn">平台自动记录总闸当前关闭，即使你选择开启，画像也不会被自动记录。</p>'
+    : (vm.effectiveEnabled ? '<p class="aw-note">自动记录已开启并实际生效。</p>' : '<p class="aw-note">自动记录未生效。</p>');
+  return `<section class="auto-write-state" data-global="${vm.globalEnabled ? 'on' : 'off'}" data-effective="${vm.effectiveEnabled ? 'on' : 'off'}">
+  <h3 class="aw-title">画像自动记录状态</h3>
+  ${rowsHtml}
+  ${note}
+  <p class="aw-summary dim">${escapeHtml(vm.summary)}</p>
+</section>`;
+}
+
+export function renderAutoWriteState(host, state) {
+  if (!host) return null;
+  const html = autoWriteStateHtml(state);
+  host.innerHTML = html;
+  return host;
+}
+
+export async function mountAutoWriteState(host, options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const load = typeof opts.load === 'function' ? opts.load : (async () => ({}));
+  async function refresh() {
+    try {
+      const s = await load();
+      renderAutoWriteState(host, s);
+    } catch (err) {
+      renderAutoWriteState(host, { user_enabled: false, global_enabled: false, effective_enabled: false });
+    }
+  }
+  await refresh();
+  return { refresh };
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
